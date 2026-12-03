@@ -1,0 +1,31 @@
+{
+  "name": "puneverse",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A browser-based 3D virtual city, social networking and gaming platform inspired by Pune.",
+  "engines": {
+    "node": "^22.14.0 || ^24.0.0",
+    "npm": ">=10.9.2"
+  },
+  "packageManager": "npm@10.9.2",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.5.0",
+    "typescript": "~5.9.3"
+  }
+}
