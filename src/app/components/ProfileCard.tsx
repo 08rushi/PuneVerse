@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import type { FictionalProfile } from '../data/fictionalProfiles';
 import styles from './ProfileCard.module.css';
 
@@ -13,7 +13,7 @@ export default function ProfileCard({ profile, onClose }: ProfileCardProps) {
   const titleId = useId();
   const biographyId = useId();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
@@ -33,9 +33,11 @@ export default function ProfileCard({ profile, onClose }: ProfileCardProps) {
       aria-describedby={profile ? biographyId : undefined}
       onCancel={(event) => {
         event.preventDefault();
-        event.currentTarget.close();
+        onClose();
       }}
-      onClose={onClose}
+      onClose={(event) => {
+        if (!event.currentTarget.open && profile) onClose();
+      }}
     >
       {profile && (
         <>
@@ -51,7 +53,7 @@ export default function ProfileCard({ profile, onClose }: ProfileCardProps) {
               ref={closeRef}
               className={styles.close}
               aria-label="Close profile"
-              onClick={() => dialogRef.current?.close()}
+              onClick={onClose}
             >
               Close
             </button>

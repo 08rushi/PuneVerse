@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import CityViewport from '../../scene/CityViewport';
 import type { ProfileTriggerRequest } from '../../types/sceneBridge';
 import { getFictionalProfile, sampleProfileId } from '../data/fictionalProfiles';
@@ -9,35 +9,34 @@ import styles from './PuneVerseShell.module.css';
 
 export default function PuneVerseShell() {
   const [profileId, setProfileId] = useState<string | null>(null);
-  const shellRegion = useRef<HTMLElement>(null);
   const sceneRegion = useRef<HTMLElement>(null);
   const profileTrigger = useRef<HTMLElement | null>(null);
   const profile = profileId === null ? undefined : getFictionalProfile(profileId);
 
-  function openProfile(request: ProfileTriggerRequest) {
+  useLayoutEffect(() => {
+    if (profile || !profileTrigger.current) return;
+
+    const trigger = profileTrigger.current;
+    profileTrigger.current = null;
+    if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    if (document.activeElement !== trigger) {
+      sceneRegion.current?.focus({ preventScroll: true });
+    }
+  }, [profile]);
+
+  function openProfile(request: ProfileTriggerRequest, trigger = sceneRegion.current) {
     if (profile || !getFictionalProfile(request.profileId)) return;
 
-    const activeElement = document.activeElement;
-    profileTrigger.current =
-      activeElement instanceof HTMLElement && shellRegion.current?.contains(activeElement)
-        ? activeElement
-        : null;
-    setProfileId(request.profileId);
+    profileTrigger.current ??= trigger;
+    setProfileId((activeId) => activeId ?? request.profileId);
   }
 
   function closeProfile() {
     setProfileId(null);
-    const trigger = profileTrigger.current;
-    profileTrigger.current = null;
-
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    if (!trigger || document.activeElement !== trigger) {
-      sceneRegion.current?.focus({ preventScroll: true });
-    }
   }
 
   return (
-    <main className={styles.shell} ref={shellRegion}>
+    <main className={styles.shell}>
       <header className={styles.header}>
         <h1>PuneVerse</h1>
         <div className={styles.headerMeta}>
@@ -53,7 +52,7 @@ export default function PuneVerseShell() {
               openProfile({
                 profileId: sampleProfileId,
                 inputMethod: event.detail === 0 ? 'keyboard' : isTouch ? 'touch' : 'click',
-              });
+              }, event.currentTarget);
             }}
           >
             Demo profile (temporary)
