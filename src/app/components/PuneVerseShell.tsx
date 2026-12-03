@@ -1,37 +1,15 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import type { CityViewportProps, ProfileTriggerRequest } from '../../types/sceneBridge';
+import CityViewport from '../../scene/CityViewport';
+import type { ProfileTriggerRequest } from '../../types/sceneBridge';
 import { getFictionalProfile, sampleProfileId } from '../data/fictionalProfiles';
 import ProfileCard from './ProfileCard';
 import styles from './PuneVerseShell.module.css';
 
-function ScenePlaceholder({ onOpenProfile, isProfileOpen }: CityViewportProps) {
-  return (
-    <div className={styles.placeholder}>
-      <h2>City preview unavailable</h2>
-      <button
-        type="button"
-        className={styles.previewButton}
-        aria-haspopup="dialog"
-        aria-expanded={isProfileOpen}
-        onClick={(event) => {
-          const nativeEvent = event.nativeEvent;
-          const isTouch = 'pointerType' in nativeEvent && nativeEvent.pointerType === 'touch';
-          onOpenProfile({
-            profileId: sampleProfileId,
-            inputMethod: event.detail === 0 ? 'keyboard' : isTouch ? 'touch' : 'click',
-          });
-        }}
-      >
-        Open demo profile
-      </button>
-    </div>
-  );
-}
-
 export default function PuneVerseShell() {
   const [profileId, setProfileId] = useState<string | null>(null);
+  const shellRegion = useRef<HTMLElement>(null);
   const sceneRegion = useRef<HTMLElement>(null);
   const profileTrigger = useRef<HTMLElement | null>(null);
   const profile = profileId === null ? undefined : getFictionalProfile(profileId);
@@ -41,7 +19,7 @@ export default function PuneVerseShell() {
 
     const activeElement = document.activeElement;
     profileTrigger.current =
-      activeElement instanceof HTMLElement && sceneRegion.current?.contains(activeElement)
+      activeElement instanceof HTMLElement && shellRegion.current?.contains(activeElement)
         ? activeElement
         : null;
     setProfileId(request.profileId);
@@ -59,14 +37,36 @@ export default function PuneVerseShell() {
   }
 
   return (
-    <main className={styles.shell}>
+    <main className={styles.shell} ref={shellRegion}>
       <header className={styles.header}>
         <h1>PuneVerse</h1>
-        <span>Phase 0 prototype</span>
+        <div className={styles.headerMeta}>
+          <span>Phase 0 prototype</span>
+          <button
+            type="button"
+            className={styles.previewButton}
+            aria-haspopup="dialog"
+            aria-expanded={Boolean(profile)}
+            onClick={(event) => {
+              const nativeEvent = event.nativeEvent;
+              const isTouch = 'pointerType' in nativeEvent && nativeEvent.pointerType === 'touch';
+              openProfile({
+                profileId: sampleProfileId,
+                inputMethod: event.detail === 0 ? 'keyboard' : isTouch ? 'touch' : 'click',
+              });
+            }}
+          >
+            Demo profile (temporary)
+          </button>
+        </div>
       </header>
 
       <section className={styles.scene} aria-label="City viewport" tabIndex={-1} ref={sceneRegion}>
-        <ScenePlaceholder onOpenProfile={openProfile} isProfileOpen={Boolean(profile)} />
+        <CityViewport
+          onOpenProfile={openProfile}
+          isProfileOpen={Boolean(profile)}
+          showPerfHud
+        />
       </section>
 
       <footer className={styles.controls}>
