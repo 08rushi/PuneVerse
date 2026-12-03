@@ -18,9 +18,16 @@ export default function PuneVerseShell() {
 
     const trigger = profileTrigger.current;
     profileTrigger.current = null;
-    if (trigger.isConnected) trigger.focus({ preventScroll: true });
-    if (document.activeElement !== trigger) {
-      sceneRegion.current?.focus({ preventScroll: true });
+    const scene = sceneRegion.current;
+    if (trigger !== scene && trigger.isConnected) {
+      trigger.focus({ preventScroll: true });
+      if (document.activeElement === trigger) return;
+    }
+
+    const gameplayViewport = scene?.querySelector<HTMLElement>('.pv-viewport-root[tabindex="0"]');
+    gameplayViewport?.focus({ preventScroll: true });
+    if (!gameplayViewport || document.activeElement !== gameplayViewport) {
+      scene?.focus({ preventScroll: true });
     }
   }, [profile]);
 
@@ -69,9 +76,10 @@ export default function PuneVerseShell() {
       </section>
 
       <footer className={styles.controls}>
-        <span><kbd>Tab</kbd> Move focus</span>
-        <span><kbd>Enter</kbd> Activate</span>
-        <span><kbd>Esc</kbd> Close profile</span>
+        <span className={styles.keyboardHint}><kbd>WASD</kbd> / <kbd>Arrow keys</kbd> · Move</span>
+        <span className={styles.keyboardHint}>Click or <kbd>Tab</kbd> into the viewport to activate keyboard controls</span>
+        <span className={styles.keyboardHint}><kbd>Escape</kbd> · Close the profile dialog</span>
+        <span className={styles.touchHint}>Touch movement is coming in the next prototype update.</span>
       </footer>
 
       <ProfileCard profile={profile} onClose={closeProfile} />
