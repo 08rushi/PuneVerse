@@ -1,57 +1,84 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { MovementInputAxes } from '../engine/keyboardInput';
+import {
+  MAX_SIM_DELTA_S,
+  stepPlayerMovement,
+  type LocomotionState,
+  type PlayerMotionState,
+} from '../engine/playerMovement';
+import {
+  FOLLOW_CAMERA_OFFSET,
+  computeFollowCameraTargets,
+  stepFollowCamera,
+  type CameraPoint3D,
+} from '../engine/followCamera';
 
-export type CharacterAnimationMode = 'idle' | 'walk';
-
-export interface CharacterCalibrationInfo {
-  measuredHeightMeters: number;
-  appliedScale: number;
-  spawnPosition: readonly [number, number, number];
-  jointCount: number;
-  clipsVerified: readonly string[];
+export interface PlayerHudInfo {
+  locomotion: LocomotionState;
+  x: number;
+  z: number;
 }
 
 interface PlayerCharacterProps {
-  animationMode: CharacterAnimationMode;
   isPaused: boolean;
-  onCalibrated?: (info: CharacterCalibrationInfo) => void;
+  sampleInputAxes: (out?: MovementInputAxes) => MovementInputAxes;
+  onLocomotionChange?: (locomotion: LocomotionState) => void;
+  positionRef?: React.RefObject<PlayerHudInfo>;
 }
 
 const CHARACTER_ASSET_PATH = '/assets/models/character/Casual_Male.gltf';
 const TARGET_CHARACTER_HEIGHT_M = 1.75;
 const INITIAL_ESTIMATED_SCALE = 0.525;
-const PAVEMENT_TOP_Y = 0.16; // Matches TILE_TOP_Y in streetLayout.ts
+const PAVEMENT_TOP_Y = 0.16; // Matches TILE_TOP_Y across road, plaza, and pavement tiles
 const SPAWN_X = 0;
 const SPAWN_Z = 5.8;
+const INITIAL_YAW_RAD = Math.PI; // Facing north (-Z) toward crosswalk and shops
 const CROSSFADE_SECONDS = 0.2;
-const MAX_FRAME_DELTA_S = 0.05;
 
 useGLTF.preload(CHARACTER_ASSET_PATH);
 
 export function PlayerCharacter({
-  animationMode,
   isPaused,
-  onCalibrated,
+  sampleInputAxes,
+  onLocomotionChange,
+  positionRef,
 }: PlayerCharacterProps) {
   const { scene, animations } = useGLTF(CHARACTER_ASSET_PATH);
+  const camera = useThree((state) => state.camera);
+
   const rootRef = useRef<THREE.Group>(null);
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
   const actionsRef = useRef<{
     idle: THREE.AnimationAction | null;
     walk: THREE.AnimationAction | null;
   }>({ idle: null, walk: null });
-  const activeModeRef = useRef<CharacterAnimationMode>('idle');
-  const requestedModeRef = useRef<CharacterAnimationMode>(animationMode);
+
+  const activeModeRef = useRef<LocomotionState>('idle');
   const isPausedRef = useRef<boolean>(isPaused);
 
-  useEffect(() => {
-    requestedModeRef.current = animationMode;
-  }, [animationMode]);
+  const motionStateRef = useRef<PlayerMotionState>({
+    x: SPAWN_X,
+    y: PAVEMENT_TOP_Y,
+    z: SPAWN_Z,
+    yaw: INITIAL_YAW_RAD,
+  });
+
+  const camPosRef = useRef<CameraPoint3D>({ x: 0, y: 0, z: 0 });
+  const camTargetRef = useRef<CameraPoint3D>({ x: 0, y: 0, z: 0 });
+  const camInitializedRef = useRef(false);
+  const calibratedRef = useRef(false);
+
+  // Reusable per-frame scratch values to avoid heap allocations.
+  const axesScratchRef = useRef<MovementInputAxes>({ forward: 0, right: 0 });
+  // Stable horizontal camera heading derived from fixed camera offset (target - offset).
+  const camForwardX = -FOLLOW_CAMERA_OFFSET[0];
+  const camForwardZ = -FOLLOW_CAMERA_OFFSET[2];
 
   useEffect(() => {
     isPausedRef.current = isPaused;
@@ -59,7 +86,6 @@ export function PlayerCharacter({
 
   const clonedScene = useMemo(() => cloneSkeleton(scene), [scene]);
 
-  // Create mixer, calibrate static scale/spawn once in Idle pose, and clean up on unmount.
   useLayoutEffect(() => {
     const group = rootRef.current;
     if (!group) return;
@@ -78,50 +104,70 @@ export function PlayerCharacter({
       mixer.update(0);
     }
 
-    group.scale.setScalar(1);
-    group.position.set(0, 0, 0);
-    group.rotation.set(0, 0, 0);
+    if (!calibratedRef.current) {
+      group.scale.setScalar(1);
+      group.position.set(0, 0, 0);
+      group.rotation.set(0, 0, 0);
+      group.updateMatrixWorld(true);
+
+      const bounds = new THREE.Box3();
+      const meshBox = new THREE.Box3();
+      clonedScene.traverse((obj) => {
+        if (obj instanceof THREE.SkinnedMesh) {
+          obj.computeBoundingBox();
+          if (obj.boundingBox) {
+            meshBox.copy(obj.boundingBox).applyMatrix4(obj.matrixWorld);
+            bounds.union(meshBox);
+          }
+        }
+      });
+
+      const rawHeight =
+        Number.isFinite(bounds.max.y) && Number.isFinite(bounds.min.y)
+          ? bounds.max.y - bounds.min.y
+          : 0;
+      const scale =
+        rawHeight > 0.1 ? TARGET_CHARACTER_HEIGHT_M / rawHeight : INITIAL_ESTIMATED_SCALE;
+      const minY = Number.isFinite(bounds.min.y) ? bounds.min.y : 0;
+      const spawnY = PAVEMENT_TOP_Y - minY * scale;
+
+      group.scale.setScalar(scale);
+      motionStateRef.current.y = spawnY;
+      calibratedRef.current = true;
+    }
+
+    const motion = motionStateRef.current;
+    group.position.set(motion.x, motion.y, motion.z);
+    group.rotation.set(0, motion.yaw, 0);
     group.updateMatrixWorld(true);
 
-    const bounds = new THREE.Box3();
-    const meshBox = new THREE.Box3();
-    let jointCount = 0;
+    if (!camInitializedRef.current) {
+      computeFollowCameraTargets(
+        motion.x,
+        motion.y,
+        motion.z,
+        camPosRef.current,
+        camTargetRef.current,
+      );
+      camera.position.set(
+        camPosRef.current.x,
+        camPosRef.current.y,
+        camPosRef.current.z,
+      );
+      camera.lookAt(
+        camTargetRef.current.x,
+        camTargetRef.current.y,
+        camTargetRef.current.z,
+      );
+      camera.updateProjectionMatrix();
+      camInitializedRef.current = true;
+    }
 
-    clonedScene.traverse((obj) => {
-      if (obj instanceof THREE.SkinnedMesh) {
-        if (jointCount === 0) {
-          jointCount = obj.skeleton.bones.length;
-        }
-        obj.computeBoundingBox();
-        if (obj.boundingBox) {
-          meshBox.copy(obj.boundingBox).applyMatrix4(obj.matrixWorld);
-          bounds.union(meshBox);
-        }
-      }
-    });
-
-    const rawHeight =
-      Number.isFinite(bounds.max.y) && Number.isFinite(bounds.min.y)
-        ? bounds.max.y - bounds.min.y
-        : 0;
-    const scale =
-      rawHeight > 0.1 ? TARGET_CHARACTER_HEIGHT_M / rawHeight : INITIAL_ESTIMATED_SCALE;
-    const minY = Number.isFinite(bounds.min.y) ? bounds.min.y : 0;
-    const spawnY = PAVEMENT_TOP_Y - minY * scale;
-
-    group.scale.setScalar(scale);
-    group.position.set(SPAWN_X, spawnY, SPAWN_Z);
-    group.rotation.set(0, 0, 0);
-    group.updateMatrixWorld(true);
-
-    // Apply requested mode/pause state immediately after StrictMode remount.
-    const desiredMode = requestedModeRef.current;
-    if (desiredMode === 'walk' && walkAction) {
-      idleAction?.stop();
-      walkAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
-      activeModeRef.current = 'walk';
-    } else {
-      activeModeRef.current = 'idle';
+    activeModeRef.current = 'idle';
+    if (positionRef?.current) {
+      positionRef.current.locomotion = 'idle';
+      positionRef.current.x = motion.x;
+      positionRef.current.z = motion.z;
     }
 
     const paused = isPausedRef.current;
@@ -129,44 +175,14 @@ export function PlayerCharacter({
     if (idleAction) idleAction.paused = paused;
     if (walkAction) walkAction.paused = paused;
 
-    const clipsVerified = [idleClip?.name, walkClip?.name].filter(
-      (name): name is string => Boolean(name),
-    );
-    onCalibrated?.({
-      measuredHeightMeters: Number((rawHeight * scale).toFixed(3)),
-      appliedScale: Number(scale.toFixed(4)),
-      spawnPosition: [SPAWN_X, Number(spawnY.toFixed(4)), SPAWN_Z],
-      jointCount,
-      clipsVerified,
-    });
-
     return () => {
       mixer.stopAllAction();
       mixer.uncacheRoot(clonedScene);
       mixerRef.current = null;
       actionsRef.current = { idle: null, walk: null };
     };
-  }, [animations, clonedScene, onCalibrated]);
+  }, [animations, camera, clonedScene, positionRef]);
 
-  // Manage Idle / Walk crossfade transitions.
-  useEffect(() => {
-    const actions = actionsRef.current;
-    const nextAction = animationMode === 'walk' ? actions.walk : actions.idle;
-    const prevMode = activeModeRef.current;
-    const prevAction = prevMode === 'walk' ? actions.walk : actions.idle;
-
-    if (!nextAction || prevMode === animationMode) return;
-
-    if (prevAction && prevAction !== nextAction) {
-      nextAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
-      prevAction.crossFadeTo(nextAction, CROSSFADE_SECONDS, false);
-    } else {
-      nextAction.reset().fadeIn(CROSSFADE_SECONDS).play();
-    }
-    activeModeRef.current = animationMode;
-  }, [animationMode]);
-
-  // Explicitly pause/resume mixer without delta spikes.
   useEffect(() => {
     const mixer = mixerRef.current;
     const actions = actionsRef.current;
@@ -177,10 +193,73 @@ export function PlayerCharacter({
     if (actions.walk) actions.walk.paused = isPaused;
   }, [isPaused]);
 
+  // Coordinated frame sequence: input -> camera dir -> movement -> bounds ->
+  // transform -> displacement locomotion -> mixer -> follow camera.
   useFrame((_, delta) => {
+    const group = rootRef.current;
     const mixer = mixerRef.current;
-    if (!mixer || isPaused) return;
-    mixer.update(Math.min(delta, MAX_FRAME_DELTA_S));
+    if (!group || !mixer || isPaused) return;
+
+    const dt = Math.min(Math.max(delta, 0), MAX_SIM_DELTA_S);
+    const axes = sampleInputAxes(axesScratchRef.current);
+
+    const motion = motionStateRef.current;
+    const step = stepPlayerMovement(
+      motion,
+      axes,
+      camForwardX,
+      camForwardZ,
+      dt,
+    );
+
+    group.position.set(motion.x, motion.y, motion.z);
+    group.rotation.y = motion.yaw;
+
+    const nextMode = step.locomotion;
+    if (nextMode !== activeModeRef.current) {
+      const actions = actionsRef.current;
+      const prevAction =
+        activeModeRef.current === 'walk' ? actions.walk : actions.idle;
+      const nextAction = nextMode === 'walk' ? actions.walk : actions.idle;
+
+      if (nextAction) {
+        if (prevAction && prevAction !== nextAction) {
+          nextAction.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+          prevAction.crossFadeTo(nextAction, CROSSFADE_SECONDS, false);
+        } else {
+          nextAction.reset().fadeIn(CROSSFADE_SECONDS).play();
+        }
+      }
+      activeModeRef.current = nextMode;
+      onLocomotionChange?.(nextMode);
+    }
+
+    if (positionRef?.current) {
+      positionRef.current.locomotion = nextMode;
+      positionRef.current.x = motion.x;
+      positionRef.current.z = motion.z;
+    }
+
+    mixer.update(dt);
+
+    stepFollowCamera(
+      camPosRef.current,
+      camTargetRef.current,
+      motion.x,
+      motion.y,
+      motion.z,
+      dt,
+    );
+    camera.position.set(
+      camPosRef.current.x,
+      camPosRef.current.y,
+      camPosRef.current.z,
+    );
+    camera.lookAt(
+      camTargetRef.current.x,
+      camTargetRef.current.y,
+      camTargetRef.current.z,
+    );
   });
 
   return (

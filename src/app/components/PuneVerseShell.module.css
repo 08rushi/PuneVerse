@@ -83,12 +83,24 @@
 }
 
 .controls kbd {
-  margin-inline-end: 0.2rem;
   color: #e3e8ef;
 }
 
-@media (max-width: 38rem) and (pointer: coarse) {
-  .controls {
+.scene :global(.pv-viewport-root):focus-visible {
+  outline: 2px solid #98efd0;
+  outline-offset: -3px;
+}
+
+.touchHint {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .keyboardHint {
     display: none;
+  }
+
+  .touchHint {
+    display: inline;
   }
 }

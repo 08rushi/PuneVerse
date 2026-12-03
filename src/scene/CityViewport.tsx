@@ -1,13 +1,23 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Component, type ReactNode, useCallback, useState, useSyncExternalStore } from 'react';
+import {
+  Component,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  createKeyboardInputController,
+  type KeyboardInputController,
+  type MovementInputAxes,
+} from '../engine/keyboardInput';
 import type { CityViewportProps } from '../types/sceneBridge';
-import type { CameraInspectionMode, RendererStatsSnapshot } from './CityCanvas';
-import type { CharacterAnimationMode, CharacterCalibrationInfo } from './PlayerCharacter';
+import type { RendererStatsSnapshot } from './CityCanvas';
 import './scene.css';
-
-const IS_DEV = process.env.NODE_ENV === 'development';
 
 const CityCanvas = dynamic(() => import('./CityCanvas'), {
   ssr: false,
@@ -80,26 +90,61 @@ export default function CityViewport({
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [loadingState, setLoadingState] = useState({ active: true, progress: 0 });
   const [stats, setStats] = useState<RendererStatsSnapshot | null>(null);
-  const [animationMode, setAnimationMode] = useState<CharacterAnimationMode>('idle');
-  const [cameraMode, setCameraMode] = useState<CameraInspectionMode>('overview');
-  const [characterInfo, setCharacterInfo] = useState<CharacterCalibrationInfo | null>(null);
+
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const inputControllerRef = useRef<KeyboardInputController | null>(null);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const controller = createKeyboardInputController();
+    inputControllerRef.current = controller;
+    const detach = controller.attach(el);
+
+    return () => {
+      detach();
+      if (inputControllerRef.current === controller) {
+        inputControllerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    inputControllerRef.current?.setPaused(isProfileOpen);
+  }, [isProfileOpen]);
+
+  const sampleInputAxes = useCallback((out?: MovementInputAxes): MovementInputAxes => {
+    const controller = inputControllerRef.current;
+    if (!controller) {
+      const target = out ?? { forward: 0, right: 0 };
+      target.forward = 0;
+      target.right = 0;
+      return target;
+    }
+    return controller.sampleAxes(out);
+  }, []);
 
   const handleLoadingChange = useCallback((active: boolean, progress: number) => {
     setLoadingState({ active, progress });
   }, []);
 
-  const handleToggleAnimation = useCallback(() => {
+  const handlePointerDown = useCallback(() => {
     if (isProfileOpen) return;
-    setAnimationMode((prev) => (prev === 'idle' ? 'walk' : 'idle'));
-  }, [isProfileOpen]);
-
-  const handleToggleCamera = useCallback(() => {
-    if (isProfileOpen) return;
-    setCameraMode((prev) => (prev === 'overview' ? 'closeup' : 'overview'));
+    const el = viewportRef.current;
+    if (el && document.activeElement !== el) {
+      el.focus({ preventScroll: true });
+    }
   }, [isProfileOpen]);
 
   return (
-    <div className="pv-viewport-root">
+    <div
+      ref={viewportRef}
+      className="pv-viewport-root"
+      tabIndex={0}
+      aria-label="Interactive 3D city — focus and use WASD or arrow keys to walk"
+      onPointerDown={handlePointerDown}
+    >
       {webglReady === false || runtimeError ? (
         <div className="pv-fallback" role="alert">
           <p className="pv-fallback-title">WebGL Unavailable</p>
@@ -111,12 +156,10 @@ export default function CityViewport({
       ) : webglReady === true ? (
         <SceneErrorBoundary onError={setRuntimeError}>
           <CityCanvas
-            animationMode={IS_DEV ? animationMode : 'idle'}
-            cameraMode={IS_DEV ? cameraMode : 'overview'}
             isProfileOpen={isProfileOpen}
+            sampleInputAxes={sampleInputAxes}
             onLoadingChange={handleLoadingChange}
             onStatsUpdate={showPerfHud ? setStats : undefined}
-            onCharacterCalibrated={setCharacterInfo}
             onRenderError={setRuntimeError}
           />
           {loadingState.active && (
@@ -124,51 +167,25 @@ export default function CityViewport({
               Loading street assets ({Math.round(loadingState.progress)}%)
             </div>
           )}
-          {IS_DEV && (
-            <div className="pv-dev-controls" role="region" aria-label="Temporary animation test controls">
-              <button
-                type="button"
-                className="pv-dev-btn"
-                disabled={isProfileOpen}
-                onClick={handleToggleAnimation}
-              >
-                Anim (temp): {animationMode === 'idle' ? 'Idle' : 'Walk'}
-              </button>
-              <button
-                type="button"
-                className="pv-dev-btn"
-                disabled={isProfileOpen}
-                onClick={handleToggleCamera}
-              >
-                Cam (temp): {cameraMode === 'overview' ? 'Overview' : 'Close-up'}
-              </button>
-            </div>
-          )}
           {showPerfHud && stats && (
             <aside className="pv-perf-hud" aria-label="Renderer statistics">
               <div>
-                Loop: {isProfileOpen ? 'paused (demand)' : `always (${animationMode})`}
+                Loop: {isProfileOpen ? 'paused (demand)' : `always (${stats.locomotion})`}
                 {stats.avgFps !== null ? ` | Avg FPS: ${stats.avgFps}` : ''}
               </div>
               <div>
                 Frame: {stats.avgFrameTimeMs ?? '-'} ms (p95:{' '}
-                {stats.p95FrameTimeMs ?? '-'} ms, n={stats.sampleCount})
+                {stats.p95FrameTimeMs ?? '-'} ms, n={stats.sampleCount},{' '}
+                {stats.windowDurationS}s)
               </div>
               <div>
-                Draw calls: {stats.drawCalls} | Tris: {stats.triangles}
+                Pos: [{stats.playerX}, {stats.playerZ}] | Calls: {stats.drawCalls} |
+                Tris: {stats.triangles}
               </div>
               <div>
-                Geometries: {stats.geometries} | Textures: {stats.textures} | DPR:{' '}
-                {stats.dpr}
+                Geom: {stats.geometries} | Tex: {stats.textures} | DPR: {stats.dpr}
               </div>
               <div>GPU: {stats.rendererLabel}</div>
-              {IS_DEV && characterInfo && (
-                <div>
-                  Char: {characterInfo.measuredHeightMeters}m (scale{' '}
-                  {characterInfo.appliedScale}) @ [
-                  {characterInfo.spawnPosition.join(', ')}]
-                </div>
-              )}
             </aside>
           )}
         </SceneErrorBoundary>

@@ -3,15 +3,12 @@
 import { Suspense, useEffect, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
+import type { MovementInputAxes } from '../engine/keyboardInput';
+import type { LocomotionState } from '../engine/playerMovement';
+import { FOLLOW_CAMERA_OFFSET } from '../engine/followCamera';
 import { CityStreet } from './CityStreet';
 import { EnvironmentSetup } from './EnvironmentSetup';
-import {
-  PlayerCharacter,
-  type CharacterAnimationMode,
-  type CharacterCalibrationInfo,
-} from './PlayerCharacter';
-
-export type CameraInspectionMode = 'overview' | 'closeup';
+import { PlayerCharacter, type PlayerHudInfo } from './PlayerCharacter';
 
 export interface RendererStatsSnapshot {
   drawCalls: number;
@@ -24,53 +21,37 @@ export interface RendererStatsSnapshot {
   avgFrameTimeMs: number | null;
   p95FrameTimeMs: number | null;
   sampleCount: number;
+  windowDurationS: number;
+  locomotion: LocomotionState;
+  playerX: number;
+  playerZ: number;
 }
 
 interface CityCanvasProps {
-  animationMode: CharacterAnimationMode;
-  cameraMode: CameraInspectionMode;
   isProfileOpen: boolean;
+  sampleInputAxes: (out?: MovementInputAxes) => MovementInputAxes;
   onLoadingChange?: (loading: boolean, progress: number) => void;
   onStatsUpdate?: (stats: RendererStatsSnapshot) => void;
-  onCharacterCalibrated?: (info: CharacterCalibrationInfo) => void;
   onRenderError?: (message: string) => void;
 }
 
-const OVERVIEW_CAMERA_POS: readonly [number, number, number] = [22, 16, 26];
-const OVERVIEW_CAMERA_TARGET: readonly [number, number, number] = [0, 2, -2];
-const CLOSEUP_CAMERA_POS: readonly [number, number, number] = [2.1, 1.65, 9.1];
-const CLOSEUP_CAMERA_TARGET: readonly [number, number, number] = [0, 1.0, 5.8];
+const INITIAL_CAMERA_POS: readonly [number, number, number] = [
+  0 + FOLLOW_CAMERA_OFFSET[0],
+  0.16 + FOLLOW_CAMERA_OFFSET[1],
+  5.8 + FOLLOW_CAMERA_OFFSET[2],
+];
 
 const WARMUP_FRAMES = 24;
 const REPORT_INTERVAL_MS = 500;
-const MAX_FRAME_SAMPLES = 1500;
-
-function StaticOverviewCamera({ cameraMode }: { cameraMode: CameraInspectionMode }) {
-  const camera = useThree((state) => state.camera);
-  const invalidate = useThree((state) => state.invalidate);
-
-  useEffect(() => {
-    const pos =
-      cameraMode === 'closeup' ? CLOSEUP_CAMERA_POS : OVERVIEW_CAMERA_POS;
-    const target =
-      cameraMode === 'closeup' ? CLOSEUP_CAMERA_TARGET : OVERVIEW_CAMERA_TARGET;
-
-    camera.position.set(pos[0], pos[1], pos[2]);
-    camera.lookAt(target[0], target[1], target[2]);
-    camera.updateProjectionMatrix();
-    invalidate();
-  }, [camera, cameraMode, invalidate]);
-
-  return null;
-}
+const MAX_FRAME_SAMPLES = 2400;
 
 function StatsReporter({
-  animationMode,
   isPaused,
+  playerInfoRef,
   onStatsUpdate,
 }: {
-  animationMode: CharacterAnimationMode;
   isPaused: boolean;
+  playerInfoRef: React.RefObject<PlayerHudInfo>;
   onStatsUpdate?: (stats: RendererStatsSnapshot) => void;
 }) {
   const gl = useThree((state) => state.gl);
@@ -78,6 +59,7 @@ function StatsReporter({
   const samplesMsRef = useRef<number[]>([]);
   const warmupRemainingRef = useRef<number>(WARMUP_FRAMES);
   const lastFrameAtRef = useRef<number>(0);
+  const windowStartedAtRef = useRef<number>(0);
   const lastReportAtRef = useRef<number>(0);
 
   useEffect(() => {
@@ -88,14 +70,15 @@ function StatsReporter({
       : 'WebGL';
   }, [gl]);
 
-  // Reset rolling timing window whenever animation mode changes or playback resumes.
   useEffect(() => {
     samplesMsRef.current = [];
     warmupRemainingRef.current = WARMUP_FRAMES;
     lastFrameAtRef.current = 0;
+    windowStartedAtRef.current = 0;
     lastReportAtRef.current = 0;
-  }, [animationMode, isPaused]);
+  }, [isPaused]);
 
+  // Step 9: sample raw performance.now() frame intervals (not clamped animation delta).
   useFrame(() => {
     if (!onStatsUpdate || isPaused) return;
 
@@ -111,7 +94,14 @@ function StatsReporter({
 
     if (warmupRemainingRef.current > 0) {
       warmupRemainingRef.current -= 1;
+      if (warmupRemainingRef.current === 0) {
+        windowStartedAtRef.current = now;
+      }
       return;
+    }
+
+    if (windowStartedAtRef.current === 0) {
+      windowStartedAtRef.current = now;
     }
 
     const samples = samplesMsRef.current;
@@ -127,10 +117,14 @@ function StatsReporter({
     }
 
     lastReportAtRef.current = now;
-    const sum = samples.reduce((acc, v) => acc + v, 0);
+    let sum = 0;
+    for (let i = 0; i < samples.length; i += 1) {
+      sum += samples[i];
+    }
     const avgMs = sum / samples.length;
     const sorted = [...samples].sort((a, b) => a - b);
     const p95Idx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95));
+    const playerInfo = playerInfoRef.current;
 
     onStatsUpdate({
       drawCalls: gl.info.render.calls,
@@ -143,6 +137,10 @@ function StatsReporter({
       avgFrameTimeMs: Number(avgMs.toFixed(2)),
       p95FrameTimeMs: Number(sorted[p95Idx].toFixed(2)),
       sampleCount: samples.length,
+      windowDurationS: Number(((now - windowStartedAtRef.current) / 1000).toFixed(1)),
+      locomotion: playerInfo.locomotion,
+      playerX: Number(playerInfo.x.toFixed(2)),
+      playerZ: Number(playerInfo.z.toFixed(2)),
     });
   });
 
@@ -164,14 +162,18 @@ function ProgressBridge({
 }
 
 export default function CityCanvas({
-  animationMode,
-  cameraMode,
   isProfileOpen,
+  sampleInputAxes,
   onLoadingChange,
   onStatsUpdate,
-  onCharacterCalibrated,
   onRenderError,
 }: CityCanvasProps) {
+  const playerInfoRef = useRef<PlayerHudInfo>({
+    locomotion: 'idle',
+    x: 0,
+    z: 5.8,
+  });
+
   return (
     <Canvas
       className="pv-canvas-host"
@@ -180,8 +182,8 @@ export default function CityCanvas({
       shadows={false}
       gl={{ antialias: true, powerPreference: 'default' }}
       camera={{
-        position: [OVERVIEW_CAMERA_POS[0], OVERVIEW_CAMERA_POS[1], OVERVIEW_CAMERA_POS[2]],
-        fov: 46,
+        position: [INITIAL_CAMERA_POS[0], INITIAL_CAMERA_POS[1], INITIAL_CAMERA_POS[2]],
+        fov: 48,
         near: 0.5,
         far: 250,
       }}
@@ -198,18 +200,17 @@ export default function CityCanvas({
       }}
     >
       <EnvironmentSetup />
-      <StaticOverviewCamera cameraMode={cameraMode} />
       <ProgressBridge onLoadingChange={onLoadingChange} />
       <Suspense fallback={null}>
         <CityStreet />
         <PlayerCharacter
-          animationMode={animationMode}
           isPaused={isProfileOpen}
-          onCalibrated={onCharacterCalibrated}
+          sampleInputAxes={sampleInputAxes}
+          positionRef={playerInfoRef}
         />
         <StatsReporter
-          animationMode={animationMode}
           isPaused={isProfileOpen}
+          playerInfoRef={playerInfoRef}
           onStatsUpdate={onStatsUpdate}
         />
       </Suspense>
