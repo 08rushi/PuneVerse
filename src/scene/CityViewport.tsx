@@ -31,6 +31,7 @@ import {
   type CompiledWorldRuntime,
 } from '../engine/worldRuntime';
 import { PHASE0_WORLD } from '../world/phase0World';
+import { validateWorld } from '../world/validateWorld';
 import type { CityViewportProps } from '../types/sceneBridge';
 import type { RendererStatsSnapshot } from './CityCanvas';
 import { TouchJoystick } from './TouchJoystick';
@@ -119,7 +120,13 @@ export default function CityViewport({
     error: string | null;
   }>(() => {
     try {
-      // PV-P1-002-C integration seam: run validateWorld(activeWorld) before compilation.
+      const validationErrors = validateWorld(activeWorld);
+      if (validationErrors.length > 0) {
+        return {
+          runtime: null,
+          error: `Invalid world configuration: ${validationErrors[0]}`,
+        };
+      }
       const runtime = compileWorldRuntime(activeWorld);
       if (!runtime.spawn.valid) {
         return {

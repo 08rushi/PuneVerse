@@ -62,11 +62,20 @@ function assertValidWorldBounds(bounds: WorldBounds2D): void {
     !Number.isFinite(bounds.maxX) ||
     !Number.isFinite(bounds.minZ) ||
     !Number.isFinite(bounds.maxZ) ||
-    bounds.minX > bounds.maxX ||
-    bounds.minZ > bounds.maxZ
+    bounds.minX >= bounds.maxX ||
+    bounds.minZ >= bounds.maxZ
   ) {
-    throw new Error('World bounds must be finite with min <= max on X and Z.');
+    throw new Error('World bounds must be finite with min < max on X and Z.');
   }
+}
+
+function lookupOwnAsset(
+  assets: WorldDefinition['assets'],
+  assetId: string,
+): WorldDefinition['assets'][string] | undefined {
+  return Object.prototype.hasOwnProperty.call(assets, assetId)
+    ? assets[assetId]
+    : undefined;
 }
 
 function clonePosition(
@@ -135,7 +144,7 @@ export function compileWorldRuntime(
 ): CompiledWorldRuntime {
   assertValidWorldBounds(world.bounds);
 
-  const playerAsset = world.assets[world.playerAssetId];
+  const playerAsset = lookupOwnAsset(world.assets, world.playerAssetId);
   if (!playerAsset || playerAsset.url.trim().length === 0) {
     throw new Error(
       `World "${world.id}" references missing or empty playerAssetId "${world.playerAssetId}".`,
@@ -162,7 +171,7 @@ export function compileWorldRuntime(
 
   for (let i = 0; i < world.placements.length; i += 1) {
     const entry = world.placements[i];
-    const asset = world.assets[entry.assetId];
+    const asset = lookupOwnAsset(world.assets, entry.assetId);
     if (!asset || asset.url.trim().length === 0) {
       throw new Error(
         `Placement "${entry.id}" in world "${world.id}" references missing or empty assetId "${entry.assetId}".`,

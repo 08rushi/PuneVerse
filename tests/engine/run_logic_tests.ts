@@ -38,6 +38,7 @@ import {
   compileWorldRuntime,
 } from '../../src/engine/worldRuntime';
 import { PHASE0_WORLD } from '../../src/world/phase0World';
+import { validateWorld } from '../../src/world/validateWorld';
 import type { WorldDefinition } from '../../src/types/world';
 import { PHASE0_PARITY_BASELINE } from './fixtures/phase0ParityBaseline';
 
@@ -1155,6 +1156,17 @@ additionalTest('33. Source WorldDefinition remains unmutated under recursive fre
   assert.notEqual(compiled.bounds, sourceCopy.bounds);
   assert.notEqual(compiled.ground, sourceCopy.ground);
   assert.notEqual(compiled.lighting, sourceCopy.lighting);
+});
+
+additionalTest('34. Integrated validateWorld seam validates PHASE0_WORLD cleanly and blocks prototype-key asset lookups', () => {
+  assert.deepEqual(validateWorld(PHASE0_WORLD), []);
+
+  const protoAttackWorld: WorldDefinition = {
+    ...PHASE0_WORLD,
+    playerAssetId: 'constructor',
+  };
+  assert.ok(validateWorld(protoAttackWorld).length > 0);
+  assert.throws(() => compileWorldRuntime(protoAttackWorld), /playerAssetId/);
 });
 
 console.log(`ORIGINAL_TESTS_PASSED: ${originalPassed}`);
