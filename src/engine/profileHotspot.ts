@@ -32,6 +32,7 @@ export type HotspotActivationSource =
   | 'native-button';
 
 export type HotspotRejectionReason =
+  | 'disposed'
   | 'pending-activation'
   | 'modal-open'
   | 'invalid-profile'
@@ -256,8 +257,7 @@ export interface HotspotActivationCoordinatorOptions {
   ensureViewportFocusForSceneTrigger: () => void;
   ensureButtonFocusForButtonTrigger: () => void;
   onClearInputsForModalOpen: () => void;
-  onOpenProfile: (request: ProfileTriggerRequest) => void;
-  pendingTimeoutMs?: number;
+  onOpenProfile: (request: ProfileTriggerRequest) => void | boolean;
 }
 
 export interface HotspotActivationCoordinator {
@@ -269,9 +269,14 @@ export interface HotspotActivationCoordinator {
     },
   ) => HotspotActivationResult;
   syncModalState: (modalOpen: boolean) => void;
+  rejectPending: () => void;
   resetPending: () => void;
+  dispose: () => void;
   isPending: () => boolean;
+  isDisposed: () => boolean;
 }
+
+type ActivationPhase = 'idle' | 'pending-open' | 'modal-open';
 
 export function createHotspotActivationCoordinator(
   options: HotspotActivationCoordinatorOptions,
@@ -280,21 +285,35 @@ export function createHotspotActivationCoordinator(
   const isProfileValid =
     options.isProfileValid ??
     ((profileId: string) => Boolean(getFictionalProfile(profileId)));
-  const pendingTimeoutMs = options.pendingTimeoutMs ?? 250;
 
-  let pendingActivation = false;
-  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  let phase: ActivationPhase = 'idle';
+  let disposed = false;
 
   const resetPending = () => {
-    pendingActivation = false;
-    if (pendingTimer !== null) {
-      clearTimeout(pendingTimer);
-      pendingTimer = null;
+    phase = 'idle';
+  };
+
+  const rejectPending = () => {
+    if (!disposed && phase === 'pending-open') {
+      phase = 'idle';
     }
   };
 
-  const syncModalState = () => {
-    resetPending();
+  const dispose = () => {
+    disposed = true;
+    phase = 'idle';
+  };
+
+  const syncModalState = (modalOpen: boolean) => {
+    if (disposed) return;
+    if (modalOpen) {
+      phase = 'modal-open';
+      return;
+    }
+    // Preserve pending-open lock across delayed commits; only unlock after modal closes.
+    if (phase === 'modal-open') {
+      phase = 'idle';
+    }
   };
 
   const activate = (
@@ -304,10 +323,13 @@ export function createHotspotActivationCoordinator(
       inputMethod?: ProfileTriggerRequest['inputMethod'];
     } = {},
   ): HotspotActivationResult => {
-    if (pendingActivation) {
+    if (disposed) {
+      return { accepted: false, reason: 'disposed' };
+    }
+    if (phase === 'pending-open') {
       return { accepted: false, reason: 'pending-activation' };
     }
-    if (options.isModalOpen()) {
+    if (phase === 'modal-open' || options.isModalOpen()) {
       return { accepted: false, reason: 'modal-open' };
     }
     if (!isProfileValid(hotspot.profileId)) {
@@ -332,13 +354,7 @@ export function createHotspotActivationCoordinator(
       return { accepted: false, reason: 'out-of-range' };
     }
 
-    pendingActivation = true;
-    if (pendingTimeoutMs > 0 && typeof setTimeout === 'function') {
-      pendingTimer = setTimeout(() => {
-        pendingActivation = false;
-        pendingTimer = null;
-      }, pendingTimeoutMs);
-    }
+    phase = 'pending-open';
 
     if (source === 'native-button') {
       options.ensureButtonFocusForButtonTrigger();
@@ -358,12 +374,16 @@ export function createHotspotActivationCoordinator(
             : activateOptions.inputMethod ?? 'click';
 
     try {
-      options.onOpenProfile({
+      const dispatchResult = options.onOpenProfile({
         profileId: hotspot.profileId,
         inputMethod,
       });
+      if ((dispatchResult as unknown) === false) {
+        phase = 'idle';
+        return { accepted: false, reason: 'modal-open' };
+      }
     } catch (err) {
-      resetPending();
+      phase = 'idle';
       throw err;
     }
 
@@ -373,7 +393,10 @@ export function createHotspotActivationCoordinator(
   return {
     activate,
     syncModalState,
+    rejectPending,
     resetPending,
-    isPending: () => pendingActivation,
+    dispose,
+    isPending: () => phase === 'pending-open',
+    isDisposed: () => disposed,
   };
 }
