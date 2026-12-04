@@ -1,13 +1,26 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import CityViewport from '../../scene/CityViewport';
 import type { ProfileTriggerRequest } from '../../types/sceneBridge';
-import { getFictionalProfile, sampleProfileId } from '../data/fictionalProfiles';
+import { getFictionalProfile } from '../data/fictionalProfiles';
 import ProfileCard from './ProfileCard';
 import styles from './PuneVerseShell.module.css';
 
 const nearbyProfileTrigger = 'button[data-pv-profile-trigger="nearby"]';
+
+function subscribeToPageUrl() {
+  // This prototype reads the query on page load and has no in-page URL controls.
+  return () => {};
+}
+
+function readPerfHudOptIn() {
+  return new URLSearchParams(window.location.search).get('perfHud') === '1';
+}
+
+function readServerPerfHud() {
+  return false;
+}
 
 function canRestoreFocus(trigger: HTMLElement) {
   return trigger.isConnected &&
@@ -18,13 +31,17 @@ function canRestoreFocus(trigger: HTMLElement) {
 }
 
 export default function PuneVerseShell() {
+  const showPerfHud = useSyncExternalStore(subscribeToPageUrl, readPerfHudOptIn, readServerPerfHud);
   const [profileId, setProfileId] = useState<string | null>(null);
   const sceneRegion = useRef<HTMLElement>(null);
   const profileTrigger = useRef<HTMLElement | null>(null);
+  const profileOpenLockRef = useRef<boolean>(false);
   const profile = profileId === null ? undefined : getFictionalProfile(profileId);
 
   useLayoutEffect(() => {
-    if (profile || !profileTrigger.current) return;
+    if (profile) return;
+    profileOpenLockRef.current = false;
+    if (!profileTrigger.current) return;
 
     const trigger = profileTrigger.current;
     profileTrigger.current = null;
@@ -43,17 +60,26 @@ export default function PuneVerseShell() {
     }
   }, [profile]);
 
-  function openProfile(request: ProfileTriggerRequest, trigger?: HTMLButtonElement) {
-    if (profile || profileTrigger.current || !getFictionalProfile(request.profileId)) return;
+  function openProfile(request: ProfileTriggerRequest): boolean {
+    if (
+      profile ||
+      profileOpenLockRef.current ||
+      profileTrigger.current ||
+      !getFictionalProfile(request.profileId)
+    ) {
+      return false;
+    }
 
+    profileOpenLockRef.current = true;
     const scene = sceneRegion.current;
     const active = document.activeElement;
     const nearbyButton = active instanceof HTMLButtonElement &&
       active.matches(nearbyProfileTrigger) && scene?.contains(active)
       ? active
       : null;
-    profileTrigger.current = trigger ?? nearbyButton ?? scene;
+    profileTrigger.current = nearbyButton ?? scene;
     setProfileId((activeId) => activeId ?? request.profileId);
+    return true;
   }
 
   function closeProfile() {
@@ -64,25 +90,7 @@ export default function PuneVerseShell() {
     <main className={styles.shell}>
       <header className={styles.header}>
         <h1>PuneVerse</h1>
-        <div className={styles.headerMeta}>
-          <span>Phase 0 prototype</span>
-          <button
-            type="button"
-            className={styles.previewButton}
-            aria-haspopup="dialog"
-            aria-expanded={Boolean(profile)}
-            onClick={(event) => {
-              const nativeEvent = event.nativeEvent;
-              const isTouch = 'pointerType' in nativeEvent && nativeEvent.pointerType === 'touch';
-              openProfile({
-                profileId: sampleProfileId,
-                inputMethod: event.detail === 0 ? 'keyboard' : isTouch ? 'touch' : 'click',
-              }, event.currentTarget);
-            }}
-          >
-            Demo profile (temporary)
-          </button>
-        </div>
+        <span>Phase 0 prototype</span>
       </header>
 
       <section
@@ -103,7 +111,7 @@ export default function PuneVerseShell() {
         <CityViewport
           onOpenProfile={openProfile}
           isProfileOpen={Boolean(profile)}
-          showPerfHud
+          showPerfHud={showPerfHud}
         />
       </section>
 

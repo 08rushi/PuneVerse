@@ -26,6 +26,7 @@ import {
   isWithinHotspotRange,
   type HotspotActivationCoordinator,
 } from '../engine/profileHotspot';
+import { UNIQUE_STREET_ASSET_PATHS } from './streetLayout';
 import type { CityViewportProps } from '../types/sceneBridge';
 import type { RendererStatsSnapshot } from './CityCanvas';
 import { TouchJoystick } from './TouchJoystick';
@@ -71,8 +72,15 @@ class SceneErrorBoundary extends Component<
   }
 }
 
-const emptySubscribe = () => () => {};
+const webglListeners = new Set<() => void>();
 let cachedWebGLSupport: boolean | null = null;
+
+function subscribeWebGLSupport(listener: () => void): () => void {
+  webglListeners.add(listener);
+  return () => {
+    webglListeners.delete(listener);
+  };
+}
 
 function getClientWebGLSupport(): boolean {
   if (cachedWebGLSupport !== null) return cachedWebGLSupport;
@@ -87,17 +95,25 @@ function getClientWebGLSupport(): boolean {
   return cachedWebGLSupport;
 }
 
+function notifyWebGLRecheck(): void {
+  cachedWebGLSupport = null;
+  for (const listener of webglListeners) {
+    listener();
+  }
+}
+
 export default function CityViewport({
   onOpenProfile,
   isProfileOpen,
   showPerfHud = false,
 }: CityViewportProps) {
   const webglReady = useSyncExternalStore(
-    emptySubscribe,
+    subscribeWebGLSupport,
     getClientWebGLSupport,
     () => null,
   );
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const [sceneRetryKey, setSceneRetryKey] = useState(0);
   const [loadingState, setLoadingState] = useState({ active: true, progress: 0 });
   const [stats, setStats] = useState<RendererStatsSnapshot | null>(null);
   const [isHotspotEligible, setIsHotspotEligible] = useState(false);
@@ -152,9 +168,7 @@ export default function CityViewport({
         touchController.setPaused(true);
         markerTracker.cancel();
       },
-      onOpenProfile: (request) => {
-        onOpenProfileRef.current(request);
-      },
+      onOpenProfile: (request) => onOpenProfileRef.current(request),
     });
     activationCoordinatorRef.current = coordinator;
 
@@ -176,7 +190,7 @@ export default function CityViewport({
       detach();
       touchController.clear();
       markerTracker.cancel();
-      coordinator.resetPending();
+      coordinator.dispose();
       if (activationCoordinatorRef.current === coordinator) {
         activationCoordinatorRef.current = null;
       }
@@ -251,6 +265,24 @@ export default function CityViewport({
     setLoadingState({ active, progress });
   }, []);
 
+  const handleRetryScene = useCallback(() => {
+    notifyWebGLRecheck();
+    void import('@react-three/drei')
+      .then(({ useGLTF }) => {
+        for (const assetPath of UNIQUE_STREET_ASSET_PATHS) {
+          useGLTF.clear(assetPath);
+        }
+        useGLTF.clear('/assets/models/character/Casual_Male.gltf');
+      })
+      .catch(() => {})
+      .finally(() => {
+        setLoadingState({ active: true, progress: 0 });
+        setRuntimeError(null);
+        setStats(null);
+        setSceneRetryKey((prev) => prev + 1);
+      });
+  }, []);
+
   const handlePointerDown = useCallback(() => {
     if (isProfileOpen) return;
     const el = viewportRef.current;
@@ -269,14 +301,26 @@ export default function CityViewport({
     >
       {webglReady === false || runtimeError ? (
         <div className="pv-fallback" role="alert">
-          <p className="pv-fallback-title">WebGL Unavailable</p>
+          <p className="pv-fallback-title">
+            {webglReady === false ? 'WebGL Unavailable' : '3D Scene Unavailable'}
+          </p>
           <p className="pv-fallback-body">
             {runtimeError ??
               'This browser or device could not initialize WebGL for the 3D city view.'}
           </p>
+          <button
+            type="button"
+            className="pv-fallback-retry"
+            onPointerDown={(event) => {
+              event.stopPropagation();
+            }}
+            onClick={handleRetryScene}
+          >
+            Retry 3D scene
+          </button>
         </div>
       ) : webglReady === true ? (
-        <SceneErrorBoundary onError={setRuntimeError}>
+        <SceneErrorBoundary key={sceneRetryKey} onError={setRuntimeError}>
           <CityCanvas
             isProfileOpen={isProfileOpen}
             sampleInputAxes={sampleInputAxes}
@@ -299,6 +343,8 @@ export default function CityViewport({
           )}
           <div
             className="pv-hotspot-hud"
+            hidden={isProfileOpen}
+            aria-hidden={isProfileOpen || undefined}
             data-eligible={isHotspotEligible ? 'true' : 'false'}
             data-modal-open={isProfileOpen ? 'true' : 'false'}
           >
