@@ -35,10 +35,13 @@ export default function PuneVerseShell() {
   const [profileId, setProfileId] = useState<string | null>(null);
   const sceneRegion = useRef<HTMLElement>(null);
   const profileTrigger = useRef<HTMLElement | null>(null);
+  const profileOpenLockRef = useRef<boolean>(false);
   const profile = profileId === null ? undefined : getFictionalProfile(profileId);
 
   useLayoutEffect(() => {
-    if (profile || !profileTrigger.current) return;
+    if (profile) return;
+    profileOpenLockRef.current = false;
+    if (!profileTrigger.current) return;
 
     const trigger = profileTrigger.current;
     profileTrigger.current = null;
@@ -57,9 +60,17 @@ export default function PuneVerseShell() {
     }
   }, [profile]);
 
-  function openProfile(request: ProfileTriggerRequest) {
-    if (profile || profileTrigger.current || !getFictionalProfile(request.profileId)) return;
+  function openProfile(request: ProfileTriggerRequest): boolean {
+    if (
+      profile ||
+      profileOpenLockRef.current ||
+      profileTrigger.current ||
+      !getFictionalProfile(request.profileId)
+    ) {
+      return false;
+    }
 
+    profileOpenLockRef.current = true;
     const scene = sceneRegion.current;
     const active = document.activeElement;
     const nearbyButton = active instanceof HTMLButtonElement &&
@@ -68,6 +79,7 @@ export default function PuneVerseShell() {
       : null;
     profileTrigger.current = nearbyButton ?? scene;
     setProfileId((activeId) => activeId ?? request.profileId);
+    return true;
   }
 
   function closeProfile() {

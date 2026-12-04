@@ -4,7 +4,7 @@ export interface ProfileTriggerRequest {
 }
 
 export interface CityViewportProps {
-  onOpenProfile: (request: ProfileTriggerRequest) => void;
+  onOpenProfile: (request: ProfileTriggerRequest) => boolean;
   isProfileOpen: boolean;
   showPerfHud?: boolean;
 }

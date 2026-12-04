@@ -35,6 +35,7 @@ export type HotspotRejectionReason =
   | 'disposed'
   | 'pending-activation'
   | 'modal-open'
+  | 'host-rejected'
   | 'invalid-profile'
   | 'viewport-unfocused'
   | 'joystick-owned'
@@ -257,7 +258,7 @@ export interface HotspotActivationCoordinatorOptions {
   ensureViewportFocusForSceneTrigger: () => void;
   ensureButtonFocusForButtonTrigger: () => void;
   onClearInputsForModalOpen: () => void;
-  onOpenProfile: (request: ProfileTriggerRequest) => void | boolean;
+  onOpenProfile: (request: ProfileTriggerRequest) => boolean;
 }
 
 export interface HotspotActivationCoordinator {
@@ -362,8 +363,6 @@ export function createHotspotActivationCoordinator(
       options.ensureViewportFocusForSceneTrigger();
     }
 
-    options.onClearInputsForModalOpen();
-
     const inputMethod: ProfileTriggerRequest['inputMethod'] =
       source === 'keyboard-e'
         ? 'keyboard'
@@ -373,20 +372,23 @@ export function createHotspotActivationCoordinator(
             ? 'click'
             : activateOptions.inputMethod ?? 'click';
 
+    let acceptedByHost = false;
     try {
-      const dispatchResult = options.onOpenProfile({
+      acceptedByHost = options.onOpenProfile({
         profileId: hotspot.profileId,
         inputMethod,
-      });
-      if ((dispatchResult as unknown) === false) {
-        phase = 'idle';
-        return { accepted: false, reason: 'modal-open' };
-      }
+      }) === true;
     } catch (err) {
       phase = 'idle';
       throw err;
     }
 
+    if (!acceptedByHost) {
+      phase = 'idle';
+      return { accepted: false, reason: 'host-rejected' };
+    }
+
+    options.onClearInputsForModalOpen();
     return { accepted: true, reason: null };
   };
 

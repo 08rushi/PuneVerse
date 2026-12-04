@@ -391,7 +391,10 @@ originalTest('17. Unified coordinator: stale eligibility rejection, duplicate gu
     ensureViewportFocusForSceneTrigger: () => { vpFocusedCalls += 1; },
     ensureButtonFocusForButtonTrigger: () => { btnFocusedCalls += 1; },
     onClearInputsForModalOpen: () => { clearedCount += 1; },
-    onOpenProfile: (req) => { requests.push(req); },
+    onOpenProfile: (req) => {
+      requests.push(req);
+      return true;
+    },
   });
 
   pos = { x: 0, z: 0 };
@@ -524,6 +527,7 @@ additionalTest('20. Delayed modal commitment exceeding 250ms preserves lock with
       onClearInputsForModalOpen: () => {},
       onOpenProfile: () => {
         dispatchCount += 1;
+        return true;
       },
     });
 
@@ -567,6 +571,7 @@ additionalTest('21. Lifecycle completes cleanly across open -> duplicate reject 
     onClearInputsForModalOpen: () => {},
     onOpenProfile: (req) => {
       dispatches.push(req.inputMethod);
+      return true;
     },
   });
 
@@ -620,7 +625,7 @@ additionalTest('22. Releases lock immediately on explicit rejection or dispatch 
   returnFalse = true;
   assert.deepEqual(coord.activate('keyboard-e'), {
     accepted: false,
-    reason: 'modal-open',
+    reason: 'host-rejected',
   });
   assert.equal(coord.isPending(), false);
 
@@ -647,6 +652,7 @@ additionalTest('23. Unmount/dispose cleans lock and blocks stale callbacks safel
     onClearInputsForModalOpen: () => {},
     onOpenProfile: () => {
       dispatchCount += 1;
+      return true;
     },
   });
 
@@ -679,7 +685,7 @@ additionalTest('24. Pre-dispatch rejection preserves distance & input ownership 
     ensureViewportFocusForSceneTrigger: () => {},
     ensureButtonFocusForButtonTrigger: () => {},
     onClearInputsForModalOpen: () => {},
-    onOpenProfile: () => {},
+    onOpenProfile: () => true,
   });
 
   assert.deepEqual(coord.activate('keyboard-e'), {
@@ -698,6 +704,40 @@ additionalTest('24. Pre-dispatch rejection preserves distance & input ownership 
   pos = { x: 0, z: -5.2 };
   assert.deepEqual(coord.activate('keyboard-e'), { accepted: true, reason: null });
   assert.equal(coord.isPending(), true);
+});
+
+additionalTest('25. Synchronous boolean bridge rejection releases coordinator without locking inputs', () => {
+  let clearedCount = 0;
+  let hostAccepts = false;
+  let modalOpen = false;
+  const coord = createHotspotActivationCoordinator({
+    hotspot: PROFILE_HOTSPOT,
+    getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+    isModalOpen: () => modalOpen,
+    isJoystickOwned: () => false,
+    isViewportKeyboardFocused: () => true,
+    ensureViewportFocusForSceneTrigger: () => {},
+    ensureButtonFocusForButtonTrigger: () => {},
+    onClearInputsForModalOpen: () => { clearedCount += 1; },
+    onOpenProfile: () => hostAccepts,
+  });
+
+  // Silent host rejection returns false -> coordinator releases immediately and inputs are not cleared/paused.
+  assert.deepEqual(coord.activate('keyboard-e'), { accepted: false, reason: 'host-rejected' });
+  assert.equal(coord.isPending(), false);
+  assert.equal(clearedCount, 0);
+
+  // When host accepts (returns true), inputs clear and lock holds until modal lifecycle completes.
+  hostAccepts = true;
+  assert.deepEqual(coord.activate('keyboard-e'), { accepted: true, reason: null });
+  assert.equal(coord.isPending(), true);
+  assert.equal(clearedCount, 1);
+
+  modalOpen = true;
+  coord.syncModalState(true);
+  modalOpen = false;
+  coord.syncModalState(false);
+  assert.equal(coord.isPending(), false);
 });
 
 console.log(`ORIGINAL_TESTS_PASSED: ${originalPassed}`);

@@ -168,9 +168,7 @@ export default function CityViewport({
         touchController.setPaused(true);
         markerTracker.cancel();
       },
-      onOpenProfile: (request) => {
-        onOpenProfileRef.current(request);
-      },
+      onOpenProfile: (request) => onOpenProfileRef.current(request),
     });
     activationCoordinatorRef.current = coordinator;
 
