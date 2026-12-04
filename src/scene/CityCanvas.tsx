@@ -1,15 +1,22 @@
 'use client';
 
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import type { StaticColliderBox } from '../engine/collision';
 import type { MovementInputAxes } from '../engine/keyboardInput';
 import type { LocomotionState } from '../engine/playerMovement';
+import {
+  PROFILE_HOTSPOT,
+  createMarkerGestureTracker,
+  type MarkerGestureTracker,
+  type ProfileHotspotSpec,
+} from '../engine/profileHotspot';
 import { FOLLOW_CAMERA_OFFSET } from '../engine/followCamera';
 import { CityStreet } from './CityStreet';
 import { EnvironmentSetup } from './EnvironmentSetup';
 import { PlayerCharacter, type PlayerHudInfo } from './PlayerCharacter';
+import { ProfileHotspot } from './ProfileHotspot';
 import { STREET_STATIC_COLLIDERS } from './streetLayout';
 
 export interface RendererStatsSnapshot {
@@ -33,6 +40,14 @@ interface CityCanvasProps {
   isProfileOpen: boolean;
   sampleInputAxes: (out?: MovementInputAxes) => MovementInputAxes;
   colliders?: readonly StaticColliderBox[];
+  hotspot?: ProfileHotspotSpec;
+  isHotspotEligible?: boolean;
+  markerGestureTracker?: MarkerGestureTracker;
+  canStartMarkerGesture?: () => boolean;
+  isMarkerGestureStillValid?: () => boolean;
+  onHotspotEligibilityChange?: (eligible: boolean) => void;
+  onActivateHotspotFromMarker?: (inputMethod: 'click' | 'touch') => void;
+  livePositionRef?: React.RefObject<{ x: number; z: number }>;
   onLoadingChange?: (loading: boolean, progress: number) => void;
   onStatsUpdate?: (stats: RendererStatsSnapshot) => void;
   onRenderError?: (message: string) => void;
@@ -168,10 +183,20 @@ export default function CityCanvas({
   isProfileOpen,
   sampleInputAxes,
   colliders = STREET_STATIC_COLLIDERS,
+  hotspot = PROFILE_HOTSPOT,
+  isHotspotEligible = false,
+  markerGestureTracker,
+  canStartMarkerGesture = () => false,
+  isMarkerGestureStillValid = () => false,
+  onHotspotEligibilityChange,
+  onActivateHotspotFromMarker = () => {},
+  livePositionRef,
   onLoadingChange,
   onStatsUpdate,
   onRenderError,
 }: CityCanvasProps) {
+  const [fallbackTracker] = useState(() => createMarkerGestureTracker());
+  const resolvedTracker = markerGestureTracker ?? fallbackTracker;
   const playerInfoRef = useRef<PlayerHudInfo>({
     locomotion: 'idle',
     x: 0,
@@ -207,10 +232,23 @@ export default function CityCanvas({
       <ProgressBridge onLoadingChange={onLoadingChange} />
       <Suspense fallback={null}>
         <CityStreet />
+        <ProfileHotspot
+          hotspot={hotspot}
+          isEligible={isHotspotEligible}
+          isPaused={isProfileOpen}
+          gestureTracker={resolvedTracker}
+          canStartGesture={canStartMarkerGesture}
+          isGestureStillValid={isMarkerGestureStillValid}
+          onActivate={onActivateHotspotFromMarker}
+        />
         <PlayerCharacter
           isPaused={isProfileOpen}
           sampleInputAxes={sampleInputAxes}
           colliders={colliders}
+          hotspot={hotspot}
+          onHotspotEligibilityChange={onHotspotEligibilityChange}
+          onSceneError={onRenderError}
+          livePositionRef={livePositionRef}
           positionRef={playerInfoRef}
         />
         <StatsReporter

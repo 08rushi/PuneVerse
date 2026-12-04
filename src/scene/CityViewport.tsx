@@ -19,6 +19,13 @@ import {
   createTouchInputController,
   sampleExclusiveMovementAxes,
 } from '../engine/touchInput';
+import {
+  PROFILE_HOTSPOT,
+  createHotspotActivationCoordinator,
+  createMarkerGestureTracker,
+  isWithinHotspotRange,
+  type HotspotActivationCoordinator,
+} from '../engine/profileHotspot';
 import type { CityViewportProps } from '../types/sceneBridge';
 import type { RendererStatsSnapshot } from './CityCanvas';
 import { TouchJoystick } from './TouchJoystick';
@@ -85,8 +92,6 @@ export default function CityViewport({
   isProfileOpen,
   showPerfHud = false,
 }: CityViewportProps) {
-  void onOpenProfile;
-
   const webglReady = useSyncExternalStore(
     emptySubscribe,
     getClientWebGLSupport,
@@ -95,10 +100,26 @@ export default function CityViewport({
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [loadingState, setLoadingState] = useState({ active: true, progress: 0 });
   const [stats, setStats] = useState<RendererStatsSnapshot | null>(null);
+  const [isHotspotEligible, setIsHotspotEligible] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const nearbyButtonRef = useRef<HTMLButtonElement>(null);
   const inputControllerRef = useRef<KeyboardInputController | null>(null);
+  const livePositionRef = useRef<{ x: number; z: number }>({ x: 0, z: 5.8 });
+  const isProfileOpenRef = useRef<boolean>(isProfileOpen);
+  const onOpenProfileRef = useRef(onOpenProfile);
+  const activationCoordinatorRef = useRef<HotspotActivationCoordinator | null>(null);
+
   const [touchController] = useState(() => createTouchInputController());
+  const [markerTracker] = useState(() => createMarkerGestureTracker());
+
+  useEffect(() => {
+    isProfileOpenRef.current = isProfileOpen;
+  }, [isProfileOpen]);
+
+  useEffect(() => {
+    onOpenProfileRef.current = onOpenProfile;
+  }, [onOpenProfile]);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -107,25 +128,70 @@ export default function CityViewport({
     const controller = createKeyboardInputController();
     controller.setExternalOwnerActive(touchController.isOwned());
     inputControllerRef.current = controller;
+
+    const coordinator = createHotspotActivationCoordinator({
+      hotspot: PROFILE_HOTSPOT,
+      getPlayerPosition: () => livePositionRef.current,
+      isModalOpen: () => isProfileOpenRef.current,
+      isJoystickOwned: () => touchController.isOwned(),
+      isViewportKeyboardFocused: () => controller.isViewportFocused(),
+      ensureViewportFocusForSceneTrigger: () => {
+        const vp = viewportRef.current;
+        if (vp && !controller.isViewportFocused()) {
+          vp.focus({ preventScroll: true });
+        }
+      },
+      ensureButtonFocusForButtonTrigger: () => {
+        const btn = nearbyButtonRef.current;
+        if (btn && document.activeElement !== btn) {
+          btn.focus({ preventScroll: true });
+        }
+      },
+      onClearInputsForModalOpen: () => {
+        controller.setPaused(true);
+        touchController.setPaused(true);
+        markerTracker.cancel();
+      },
+      onOpenProfile: (request) => {
+        onOpenProfileRef.current(request);
+      },
+    });
+    activationCoordinatorRef.current = coordinator;
+
+    controller.setInteractHandler(() => {
+      coordinator.activate('keyboard-e');
+    });
+
     touchController.setOwnershipChangeListener((owned) => {
       controller.setExternalOwnerActive(owned);
+      if (owned) {
+        markerTracker.cancel();
+      }
     });
     const detach = controller.attach(el);
 
     return () => {
+      controller.setInteractHandler(null);
       touchController.setOwnershipChangeListener(null);
       detach();
       touchController.clear();
+      markerTracker.cancel();
+      coordinator.resetPending();
+      if (activationCoordinatorRef.current === coordinator) {
+        activationCoordinatorRef.current = null;
+      }
       if (inputControllerRef.current === controller) {
         inputControllerRef.current = null;
       }
     };
-  }, [touchController]);
+  }, [markerTracker, touchController]);
 
   useEffect(() => {
     inputControllerRef.current?.setPaused(isProfileOpen);
     touchController.setPaused(isProfileOpen);
-  }, [isProfileOpen, touchController]);
+    markerTracker.cancel();
+    activationCoordinatorRef.current?.syncModalState(isProfileOpen);
+  }, [isProfileOpen, markerTracker, touchController]);
 
   const sampleInputAxes = useCallback(
     (out?: MovementInputAxes): MovementInputAxes =>
@@ -135,6 +201,50 @@ export default function CityViewport({
         out,
       ),
     [touchController],
+  );
+
+  const handleHotspotEligibilityChange = useCallback(
+    (eligible: boolean) => {
+      if (!eligible) {
+        markerTracker.cancel();
+      }
+      setIsHotspotEligible(eligible);
+    },
+    [markerTracker],
+  );
+
+  const canStartMarkerGesture = useCallback(
+    () =>
+      !isProfileOpenRef.current &&
+      !touchController.isOwned() &&
+      isWithinHotspotRange(
+        livePositionRef.current.x,
+        livePositionRef.current.z,
+        PROFILE_HOTSPOT,
+      ),
+    [touchController],
+  );
+
+  const isMarkerGestureStillValid = useCallback(
+    () =>
+      !isProfileOpenRef.current &&
+      !touchController.isOwned() &&
+      isWithinHotspotRange(
+        livePositionRef.current.x,
+        livePositionRef.current.z,
+        PROFILE_HOTSPOT,
+      ),
+    [touchController],
+  );
+
+  const handleActivateFromMarker = useCallback(
+    (inputMethod: 'click' | 'touch') => {
+      activationCoordinatorRef.current?.activate(
+        inputMethod === 'touch' ? 'marker-tap' : 'marker-click',
+        { gestureValid: true },
+      );
+    },
+    [],
   );
 
   const handleLoadingChange = useCallback((active: boolean, progress: number) => {
@@ -170,6 +280,14 @@ export default function CityViewport({
           <CityCanvas
             isProfileOpen={isProfileOpen}
             sampleInputAxes={sampleInputAxes}
+            hotspot={PROFILE_HOTSPOT}
+            isHotspotEligible={isHotspotEligible}
+            markerGestureTracker={markerTracker}
+            canStartMarkerGesture={canStartMarkerGesture}
+            isMarkerGestureStillValid={isMarkerGestureStillValid}
+            onHotspotEligibilityChange={handleHotspotEligibilityChange}
+            onActivateHotspotFromMarker={handleActivateFromMarker}
+            livePositionRef={livePositionRef}
             onLoadingChange={handleLoadingChange}
             onStatsUpdate={showPerfHud ? setStats : undefined}
             onRenderError={setRuntimeError}
@@ -179,6 +297,43 @@ export default function CityViewport({
               Loading street assets ({Math.round(loadingState.progress)}%)
             </div>
           )}
+          <div
+            className="pv-hotspot-hud"
+            data-eligible={isHotspotEligible ? 'true' : 'false'}
+            data-modal-open={isProfileOpen ? 'true' : 'false'}
+          >
+            <button
+              ref={nearbyButtonRef}
+              type="button"
+              className="pv-hotspot-button"
+              data-pv-profile-trigger="nearby"
+              aria-label="Open nearby profile"
+              aria-describedby="pv-hotspot-status"
+              disabled={!isHotspotEligible}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+              }}
+              onClick={(event) => {
+                const nativeEvent = event.nativeEvent;
+                const isTouch =
+                  'pointerType' in nativeEvent &&
+                  nativeEvent.pointerType === 'touch';
+                activationCoordinatorRef.current?.activate('native-button', {
+                  inputMethod:
+                    event.detail === 0 ? 'keyboard' : isTouch ? 'touch' : 'click',
+                });
+              }}
+            >
+              {isHotspotEligible
+                ? 'Open nearby profile'
+                : 'Nearby profile (out of range)'}
+            </button>
+            <span id="pv-hotspot-status" className="pv-hotspot-status">
+              {isHotspotEligible
+                ? 'Within 2m · Press E or click/tap marker'
+                : 'Walk within 2m of plaza marker'}
+            </span>
+          </div>
           <TouchJoystick controller={touchController} isPaused={isProfileOpen} />
           {showPerfHud && stats && (
             <aside className="pv-perf-hud" aria-label="Renderer statistics">
