@@ -1,3 +1,9 @@
+import {
+  buildStaticColliders,
+  type LocalColliderBox,
+  type StaticColliderBox,
+} from '../engine/collision';
+
 export type StreetAssetCategory = 'building' | 'road' | 'prop' | 'nature';
 
 export interface StreetPlacement {
@@ -249,3 +255,93 @@ export const STREET_PLACEMENTS: readonly StreetPlacement[] = [
 export const UNIQUE_STREET_ASSET_PATHS: readonly string[] = Array.from(
   new Set(STREET_PLACEMENTS.map((item) => item.assetPath)),
 );
+
+/**
+ * Ground-level (player-height) local XZ bounds measured directly from the source GLB assets.
+ * Walkable ground tiles, low bushes, elevated lamp/sign overhangs, and tree canopies are excluded.
+ */
+export const STREET_COLLIDER_SPECS: Readonly<
+  Record<string, LocalColliderBox | undefined>
+> = {
+  '/assets/models/buildings/building-a.glb': {
+    centerX: 0,
+    centerZ: 0.05,
+    halfX: 0.4418,
+    halfZ: 0.42,
+  },
+  '/assets/models/buildings/building-b.glb': {
+    centerX: 0.065,
+    centerZ: 0,
+    halfX: 0.42,
+    halfZ: 0.47,
+  },
+  '/assets/models/buildings/building-c.glb': {
+    centerX: 0,
+    centerZ: 0,
+    halfX: 0.4418,
+    halfZ: 0.545,
+  },
+  '/assets/models/buildings/building-d.glb': {
+    centerX: 0,
+    centerZ: -0.01,
+    halfX: 0.42,
+    halfZ: 0.42,
+  },
+  '/assets/models/buildings/building-e.glb': {
+    centerX: 0,
+    centerZ: 0.0139,
+    halfX: 0.82,
+    halfZ: 0.49,
+  },
+  '/assets/models/props/light-curved.glb': {
+    centerX: 0,
+    centerZ: 0,
+    halfX: 0.025,
+    halfZ: 0.025,
+  },
+  '/assets/models/props/traffic-light.glb': {
+    centerX: 0,
+    centerZ: 0,
+    halfX: 0.045,
+    halfZ: 0.045,
+  },
+  '/assets/models/props/road-sign-street.glb': {
+    centerX: 0,
+    centerZ: 0,
+    halfX: 0.025,
+    halfZ: 0.025,
+  },
+  '/assets/models/props/dumpster.glb': {
+    centerX: 0.0075,
+    centerZ: 0,
+    halfX: 0.1375,
+    halfZ: 0.185,
+  },
+  '/assets/models/props/construction-barrier.glb': {
+    centerX: 0,
+    centerZ: 0,
+    halfX: 0.06775,
+    halfZ: 0.1125,
+  },
+  '/assets/models/nature/tree_default.glb': {
+    centerX: 0,
+    centerZ: 0,
+    halfX: 0.0688,
+    halfZ: 0.0688,
+  },
+  '/assets/models/nature/tree_oak.glb': {
+    centerX: -0.0149,
+    centerZ: 0,
+    halfX: 0.1912,
+    halfZ: 0.187,
+  },
+  '/assets/models/nature/tree_simple.glb': {
+    centerX: 0,
+    centerZ: 0,
+    halfX: 0.0405,
+    halfZ: 0.0405,
+  },
+};
+
+export const STREET_STATIC_COLLIDERS: readonly StaticColliderBox[] =
+  buildStaticColliders(STREET_PLACEMENTS, STREET_COLLIDER_SPECS);

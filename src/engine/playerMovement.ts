@@ -1,13 +1,14 @@
+import {
+  PLAYER_COLLISION_RADIUS,
+  clampCoordinate,
+  resolveSweptCircleAabbMovement,
+  type StaticColliderBox,
+  type WorldBounds2D,
+} from './collision';
 import type { MovementInputAxes } from './keyboardInput';
 
+export type { WorldBounds2D };
 export type LocomotionState = 'idle' | 'walk';
-
-export interface WorldBounds2D {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-}
 
 export interface PlayerMotionState {
   x: number;
@@ -36,7 +37,7 @@ export const PROTOTYPE_WORLD_BOUNDS: WorldBounds2D = {
 };
 
 export function clampValue(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
+  return clampCoordinate(value, min, max);
 }
 
 export function normalizeAngleRad(angle: number): number {
@@ -62,9 +63,16 @@ export function stepPlayerMovement(
   cameraForwardZ: number,
   rawDeltaS: number,
   bounds: WorldBounds2D = PROTOTYPE_WORLD_BOUNDS,
+  colliders: readonly StaticColliderBox[] = [],
+  playerRadius: number = PLAYER_COLLISION_RADIUS,
 ): PlayerStepResult {
   const dt = Math.min(Math.max(rawDeltaS, 0), MAX_SIM_DELTA_S);
   if (dt === 0) {
+    return { moved: false, locomotion: 'idle', displacement: 0 };
+  }
+
+  const inputMag = Math.min(Math.hypot(input.forward, input.right), 1);
+  if (inputMag <= 1e-6) {
     return { moved: false, locomotion: 'idle', displacement: 0 };
   }
 
@@ -86,19 +94,28 @@ export function stepPlayerMovement(
 
   const dirX = rawX / rawLen;
   const dirZ = rawZ / rawLen;
-  const stepDistance = WALK_SPEED_MPS * dt;
+  const stepDistance = WALK_SPEED_MPS * inputMag * dt;
 
-  const nextX = clampValue(state.x + dirX * stepDistance, bounds.minX, bounds.maxX);
-  const nextZ = clampValue(state.z + dirZ * stepDistance, bounds.minZ, bounds.maxZ);
+  const candidateX = state.x + dirX * stepDistance;
+  const candidateZ = state.z + dirZ * stepDistance;
+  const resolved = resolveSweptCircleAabbMovement(
+    state.x,
+    state.z,
+    candidateX,
+    candidateZ,
+    playerRadius,
+    colliders,
+    bounds,
+  );
 
-  const dispX = nextX - state.x;
-  const dispZ = nextZ - state.z;
+  const dispX = resolved.x - state.x;
+  const dispZ = resolved.z - state.z;
   const displacement = Math.hypot(dispX, dispZ);
   const minEffectiveDisp = Math.max(DISPLACEMENT_EPSILON, stepDistance * 0.05);
   const moved = displacement > minEffectiveDisp;
 
-  state.x = nextX;
-  state.z = nextZ;
+  state.x = resolved.x;
+  state.z = resolved.z;
 
   if (moved) {
     const targetYaw = Math.atan2(dispX, dispZ);
