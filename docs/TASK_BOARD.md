@@ -1,6 +1,6 @@
 # Task board
 
-Phase 0 remains open pending Batch 13 integrated validation.
+Phase 0 implementation and accepted validation are complete. Final merge into `main` and formal phase closure await Project Lead authorization.
 
 | Milestone | Status | Reference |
 | --- | --- | --- |
@@ -9,15 +9,23 @@ Phase 0 remains open pending Batch 13 integrated validation.
 | Animated player and profile reliability | Integrated | `96c8fd3` |
 | Movement, collision, joystick and bounded layout | Integrated | `a82456d` |
 | Batch 12 hotspot and accessible nearby-profile button | Integrated | `0db1ac418d6e53ed2565d812b1b5e0820f2b9d75` |
-| Batch 13 shell cleanup and HUD opt-in (PV-P0-002-P) | Pending review | Base `1e82c1d2805304146f93487a787c752f3087b761` |
-| Batch 13 engine regression and recovery (PV-P0-001-J) | PENDING integration | Antigravity |
+| Batch 13 shell cleanup, engine regression and recovery | Integrated and accepted | `5998c01a6548b43eea9dffc589c20cb0fa6ef26b` |
+| PV-P0-002-R · Acceptance documentation | Ready for final integration | Batch 13 integration baseline |
 
-Batch 12 desktop browser regression for the integrated hotspot and native button was reported as passed. Retest after Batch 13 integration.
+## Final acceptance evidence
 
-## Batch 13 acceptance evidence
+- **Automated validation:** `npm run test:engine` passed all 25 groups (19 original and 6 additional). Lint, type-check, production build, and diff check passed. Regression checks passed in an isolated source checkout using existing dependencies.
+- **Asset integrity:** 24 asset blobs unchanged, totaling 2,770,378 bytes.
+- **Desktop automated benchmark:** Intel UHD Graphics 620, GPU-accelerated headless Chrome, 1280 × 720, DPR 1. Idle and walking both averaged 59.9 FPS. Mean frame interval was 16.69 ms. The p95 frame interval was 18 ms idle and 17.9 ms walking.
+- **Physical Android Chrome:** The Product Owner accepted gameplay and responsive behavior on OnePlus 15R and reported TalkBack working. User-observed FPS ranges were 65–67 idle and 89–90 walking, above the 30 FPS mobile target.
+- **Recovery:** The WebGL-unavailable fallback was verified. Asset failure recovery and real WebGL context-loss recovery passed.
 
-- **Codex checkout:** Lint, type-check, production build, diff check and HTTP smoke passed for the shell commit. The HUD query predicate passed in isolation. Browser and hydration evidence remain PENDING.
-- **PENDING integrated engine tests:** Run `npm run test:engine` (Antigravity owns the runner and 19 logic groups). Record the command output against the integrated commit.
-- **PENDING accessibility:** Verify keyboard focus order, visible focus, out-of-range feedback, native button accessible name and description, Enter and Space, and screen-reader behavior. Verify dialog focus, scrolling, Close and Escape, restored focus without scrolling, first-request protection, and unknown ID rejection.
-- **PENDING gameplay and devices:** Verify E, marker click and tap, modal interruption, fresh input, collision recovery, physical mobile portrait and landscape rotation, hybrid hints, and no overflow.
-- **PENDING recovery and diagnostics:** Verify WebGL-unavailable and asset-load failure messaging and retry behavior. In the integrated build, confirm the HUD and sampling are off by default and enabled at `/?perfHud=1`. Record actual measurements and device details if measured.
+## Remaining coverage limitations
+
+- Physical iOS Safari testing was not performed.
+- Mobile performance was measured on one physical device.
+- Detailed screen-reader evidence was not captured.
+- Recovery after restoring previously unavailable WebGL support was not verified.
+- The cause of lower FPS in the embedded WebView remains unproven.
+
+These limitations were accepted without another Phase 0 development batch.
