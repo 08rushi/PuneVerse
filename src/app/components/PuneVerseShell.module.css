@@ -107,7 +107,8 @@
   display: none;
 }
 
-@media (any-pointer: coarse) {
+/* Match joystick visibility. Pointer capabilities cannot detect a physical keyboard. */
+@media (hover: none) and (pointer: coarse) {
   .touchHint {
     display: inline;
   }
