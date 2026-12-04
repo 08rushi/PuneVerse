@@ -6,6 +6,7 @@ import {
   type WorldBounds2D,
 } from './collision';
 import type { MovementInputAxes } from './keyboardInput';
+import { PHASE0_WORLD } from '../world/phase0World';
 
 export type { WorldBounds2D };
 export type LocomotionState = 'idle' | 'walk';
@@ -30,13 +31,8 @@ export const MAX_SIM_DELTA_S = 0.05;
 export const YAW_SMOOTHING_RATE = 12;
 export const DISPLACEMENT_EPSILON = 1e-4;
 
-// Provisional walkable street limits aligned to the 8m tiled road/sidewalk block.
-export const PROTOTYPE_WORLD_BOUNDS: WorldBounds2D = {
-  minX: -19.5,
-  maxX: 19.5,
-  minZ: -9.5,
-  maxZ: 11.5,
-};
+// Compatibility export derived from canonical Phase 0 world definition.
+export const PROTOTYPE_WORLD_BOUNDS: WorldBounds2D = PHASE0_WORLD.bounds;
 
 export function clampValue(value: number, min: number, max: number): number {
   return clampCoordinate(value, min, max);

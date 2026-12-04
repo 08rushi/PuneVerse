@@ -1,16 +1,7 @@
-export interface WorldBounds2D {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-}
+import type { LocalColliderBox, WorldBounds2D } from '../types/world';
+import { PHASE0_WORLD } from '../world/phase0World';
 
-export interface LocalColliderBox {
-  readonly centerX: number;
-  readonly centerZ: number;
-  readonly halfX: number;
-  readonly halfZ: number;
-}
+export type { LocalColliderBox, WorldBounds2D };
 
 export interface StaticColliderBox {
   readonly id: string;
@@ -405,16 +396,10 @@ export function resolveSweptCircleAabbMovement(
   };
 }
 
-const DETERMINISTIC_SPAWN_FALLBACKS: readonly (readonly [number, number])[] = [
-  [0, 6.5],
-  [0, 4.5],
-  [-1.5, 5.8],
-  [1.5, 5.8],
-  [0, 2.5],
-  [-2.5, 2.5],
-  [2.5, 2.5],
-  [0, 0],
-];
+const DEFAULT_SPAWN_FALLBACKS: readonly (readonly [number, number])[] =
+  PHASE0_WORLD.fallbackSpawns.map(
+    (entry) => [entry.position[0], entry.position[2]] as const,
+  );
 
 export function resolveSafeSpawnPosition(
   preferredX: number,
@@ -422,6 +407,7 @@ export function resolveSafeSpawnPosition(
   radius: number,
   colliders: readonly StaticColliderBox[],
   bounds: WorldBounds2D,
+  fallbackCandidates: readonly (readonly [number, number])[] = DEFAULT_SPAWN_FALLBACKS,
 ): SpawnValidationResult {
   if (isPositionValid(preferredX, preferredZ, radius, colliders, bounds)) {
     return {
@@ -433,7 +419,7 @@ export function resolveSafeSpawnPosition(
     };
   }
 
-  for (const [fx, fz] of DETERMINISTIC_SPAWN_FALLBACKS) {
+  for (const [fx, fz] of fallbackCandidates) {
     if (isPositionValid(fx, fz, radius, colliders, bounds)) {
       return {
         x: fx,

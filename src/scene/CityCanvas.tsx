@@ -3,21 +3,18 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
-import type { StaticColliderBox } from '../engine/collision';
 import type { MovementInputAxes } from '../engine/keyboardInput';
 import type { LocomotionState } from '../engine/playerMovement';
 import {
-  PROFILE_HOTSPOT,
   createMarkerGestureTracker,
   type MarkerGestureTracker,
-  type ProfileHotspotSpec,
 } from '../engine/profileHotspot';
+import type { CompiledWorldRuntime } from '../engine/worldRuntime';
 import { FOLLOW_CAMERA_OFFSET } from '../engine/followCamera';
 import { CityStreet } from './CityStreet';
 import { EnvironmentSetup } from './EnvironmentSetup';
 import { PlayerCharacter, type PlayerHudInfo } from './PlayerCharacter';
 import { ProfileHotspot } from './ProfileHotspot';
-import { STREET_STATIC_COLLIDERS } from './streetLayout';
 
 export interface RendererStatsSnapshot {
   drawCalls: number;
@@ -37,10 +34,9 @@ export interface RendererStatsSnapshot {
 }
 
 interface CityCanvasProps {
+  compiledWorld: CompiledWorldRuntime;
   isProfileOpen: boolean;
   sampleInputAxes: (out?: MovementInputAxes) => MovementInputAxes;
-  colliders?: readonly StaticColliderBox[];
-  hotspot?: ProfileHotspotSpec;
   isHotspotEligible?: boolean;
   markerGestureTracker?: MarkerGestureTracker;
   canStartMarkerGesture?: () => boolean;
@@ -52,12 +48,6 @@ interface CityCanvasProps {
   onStatsUpdate?: (stats: RendererStatsSnapshot) => void;
   onRenderError?: (message: string) => void;
 }
-
-const INITIAL_CAMERA_POS: readonly [number, number, number] = [
-  0 + FOLLOW_CAMERA_OFFSET[0],
-  0.16 + FOLLOW_CAMERA_OFFSET[1],
-  5.8 + FOLLOW_CAMERA_OFFSET[2],
-];
 
 const WARMUP_FRAMES = 24;
 const REPORT_INTERVAL_MS = 500;
@@ -180,10 +170,9 @@ function ProgressBridge({
 }
 
 export default function CityCanvas({
+  compiledWorld,
   isProfileOpen,
   sampleInputAxes,
-  colliders = STREET_STATIC_COLLIDERS,
-  hotspot = PROFILE_HOTSPOT,
   isHotspotEligible = false,
   markerGestureTracker,
   canStartMarkerGesture = () => false,
@@ -199,8 +188,8 @@ export default function CityCanvas({
   const resolvedTracker = markerGestureTracker ?? fallbackTracker;
   const playerInfoRef = useRef<PlayerHudInfo>({
     locomotion: 'idle',
-    x: 0,
-    z: 5.8,
+    x: compiledWorld.spawn.x,
+    z: compiledWorld.spawn.z,
   });
   const isUnmountingRef = useRef(false);
   const detachContextLostRef = useRef<(() => void) | null>(null);
@@ -214,6 +203,12 @@ export default function CityCanvas({
     };
   }, []);
 
+  const initialCameraPos: [number, number, number] = [
+    compiledWorld.spawn.x + FOLLOW_CAMERA_OFFSET[0],
+    compiledWorld.spawn.y + FOLLOW_CAMERA_OFFSET[1],
+    compiledWorld.spawn.z + FOLLOW_CAMERA_OFFSET[2],
+  ];
+
   return (
     <Canvas
       className="pv-canvas-host"
@@ -222,7 +217,7 @@ export default function CityCanvas({
       shadows={false}
       gl={{ antialias: true, powerPreference: 'default' }}
       camera={{
-        position: [INITIAL_CAMERA_POS[0], INITIAL_CAMERA_POS[1], INITIAL_CAMERA_POS[2]],
+        position: initialCameraPos,
         fov: 48,
         near: 0.5,
         far: 250,
@@ -241,24 +236,37 @@ export default function CityCanvas({
         };
       }}
     >
-      <EnvironmentSetup />
+      <EnvironmentSetup
+        ground={compiledWorld.ground}
+        lighting={compiledWorld.lighting}
+      />
       <ProgressBridge onLoadingChange={onLoadingChange} />
       <Suspense fallback={null}>
-        <CityStreet />
-        <ProfileHotspot
-          hotspot={hotspot}
-          isEligible={isHotspotEligible}
-          isPaused={isProfileOpen}
-          gestureTracker={resolvedTracker}
-          canStartGesture={canStartMarkerGesture}
-          isGestureStillValid={isMarkerGestureStillValid}
-          onActivate={onActivateHotspotFromMarker}
+        <CityStreet
+          key={compiledWorld.worldId}
+          placements={compiledWorld.placements}
+          uniqueAssetUrls={compiledWorld.uniqueStreetAssetUrls}
         />
+        {compiledWorld.profileHotspot ? (
+          <ProfileHotspot
+            hotspot={compiledWorld.profileHotspot}
+            isEligible={isHotspotEligible}
+            isPaused={isProfileOpen}
+            gestureTracker={resolvedTracker}
+            canStartGesture={canStartMarkerGesture}
+            isGestureStillValid={isMarkerGestureStillValid}
+            onActivate={onActivateHotspotFromMarker}
+          />
+        ) : null}
         <PlayerCharacter
+          key={compiledWorld.worldId}
           isPaused={isProfileOpen}
           sampleInputAxes={sampleInputAxes}
-          colliders={colliders}
-          hotspot={hotspot}
+          playerAssetUrl={compiledWorld.playerAssetUrl}
+          spawn={compiledWorld.spawn}
+          bounds={compiledWorld.bounds}
+          colliders={compiledWorld.staticColliders}
+          hotspot={compiledWorld.profileHotspot}
           onHotspotEligibilityChange={onHotspotEligibilityChange}
           onSceneError={onRenderError}
           livePositionRef={livePositionRef}
