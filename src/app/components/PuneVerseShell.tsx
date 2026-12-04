@@ -79,7 +79,7 @@ export default function PuneVerseShell() {
         <span className={styles.keyboardHint}><kbd>WASD</kbd> / <kbd>Arrow keys</kbd> · Move</span>
         <span className={styles.keyboardHint}>Click or <kbd>Tab</kbd> into the viewport to activate keyboard controls</span>
         <span className={styles.keyboardHint}><kbd>Escape</kbd> · Close the profile dialog</span>
-        <span className={styles.touchHint}>Touch movement is coming in the next prototype update.</span>
+        <span className={styles.touchHint}>Drag the joystick to move.</span>
       </footer>
 
       <ProfileCard profile={profile} onClose={closeProfile} />
