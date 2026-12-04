@@ -1,6 +1,6 @@
 # Task board
 
-Phase 0 implementation and accepted validation are complete. Final merge into `main` and formal phase closure await Project Lead authorization.
+Phase 0 is closed. The verified canonical `main` baseline for Phase 1 is `4fcf7e89d1533e8ae3c301c07abc0aff0ef93d79`.
 
 | Milestone | Status | Reference |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ Phase 0 implementation and accepted validation are complete. Final merge into `m
 | Movement, collision, joystick and bounded layout | Integrated | `a82456d` |
 | Batch 12 hotspot and accessible nearby-profile button | Integrated | `0db1ac418d6e53ed2565d812b1b5e0820f2b9d75` |
 | Batch 13 shell cleanup, engine regression and recovery | Integrated and accepted | `5998c01a6548b43eea9dffc589c20cb0fa6ef26b` |
-| PV-P0-002-R · Acceptance documentation | Ready for final integration | Batch 13 integration baseline |
+| PV-P0-002-R · Acceptance documentation | Integrated | Phase 0 canonical baseline |
 
 ## Final acceptance evidence
 
@@ -29,3 +29,13 @@ Phase 0 implementation and accepted validation are complete. Final merge into `m
 - The cause of lower FPS in the embedded WebView remains unproven.
 
 These limitations were accepted without another Phase 0 development batch.
+
+## Phase 1 · Batch 1
+
+| Owner | Scope | Status |
+| --- | --- | --- |
+| Codex | Shared world contracts, structural validation, shell wiring and contract regression suite | Checkpoint `75e23ef808bad7e8c605ff11476c3ccead713056` frozen. Continuation pending review. |
+| Antigravity | Runtime compiler, prototype world data, scene composition and runtime logic tests | Migration pending integration. |
+| Joint | Integrated asset and prototype parity checks, engine regression and browser acceptance | Pending both branches. |
+
+Physics and asset lifecycle changes are deferred.

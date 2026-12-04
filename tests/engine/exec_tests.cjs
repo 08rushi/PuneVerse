@@ -5,6 +5,29 @@ const ts = require('typescript');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 
+const contractSuite = path.join(__dirname, 'run_world_contract_tests.ts');
+const config = ts.getParsedCommandLineOfConfigFile(
+  path.join(repoRoot, 'tsconfig.json'),
+  { incremental: false, noEmit: true },
+  {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+      throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+    },
+  },
+);
+const diagnostics = [
+  ...config.errors,
+  ...ts.getPreEmitDiagnostics(ts.createProgram([contractSuite], config.options)),
+];
+if (diagnostics.length > 0) {
+  throw new Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+    getCurrentDirectory: () => repoRoot,
+    getCanonicalFileName: (filename) => filename,
+    getNewLine: () => '\n',
+  }));
+}
+
 require.extensions['.ts'] = function transpileTs(mod, filename) {
   const source = fs.readFileSync(filename, 'utf8');
   const result = ts.transpileModule(source, {
@@ -29,3 +52,4 @@ require.extensions['.ts'] = function transpileTs(mod, filename) {
 };
 
 require('./run_logic_tests.ts');
+require(contractSuite);

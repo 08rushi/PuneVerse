@@ -22,6 +22,10 @@ function readServerPerfHud() {
   return false;
 }
 
+function isProfileIdValid(profileId: string) {
+  return Boolean(getFictionalProfile(profileId));
+}
+
 function canRestoreFocus(trigger: HTMLElement) {
   return trigger.isConnected &&
     !trigger.matches(':disabled') &&
@@ -65,7 +69,7 @@ export default function PuneVerseShell() {
       profile ||
       profileOpenLockRef.current ||
       profileTrigger.current ||
-      !getFictionalProfile(request.profileId)
+      !isProfileIdValid(request.profileId)
     ) {
       return false;
     }
@@ -110,6 +114,7 @@ export default function PuneVerseShell() {
       >
         <CityViewport
           onOpenProfile={openProfile}
+          isProfileIdValid={isProfileIdValid}
           isProfileOpen={Boolean(profile)}
           showPerfHud={showPerfHud}
         />
