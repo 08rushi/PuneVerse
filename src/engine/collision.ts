@@ -33,11 +33,14 @@ export interface CollisionResolutionResult {
   readonly z: number;
   readonly blockedX: boolean;
   readonly blockedZ: boolean;
+  readonly valid: boolean;
+  readonly recovered: boolean;
 }
 
 export interface SpawnValidationResult {
   readonly x: number;
   readonly z: number;
+  readonly valid: boolean;
   readonly usedFallback: boolean;
   readonly reason: string | null;
 }
@@ -307,10 +310,12 @@ function pushOutCircleFromAabbs(
 
 /**
  * Resolves 2D XZ player circle movement using swept axis-separated resolution:
- * 1. Clamp candidate targets to center-limit world bounds.
- * 2. Sweep X across all static colliders (selecting nearest blocking contact with rounded corners).
- * 3. Sweep Z from the resolved X across all static colliders.
- * 4. Verify the final position remains valid; resolve residual penetration or fall back safely.
+ * 1. Validate starting position; if invalid, attempt explicit bounded recovery or fail safely.
+ * 2. Clamp candidate targets to center-limit world bounds.
+ * 3. Sweep X across all static colliders (selecting nearest blocking contact with rounded corners).
+ * 4. Sweep Z from the resolved X across all static colliders.
+ * 5. Verify the final position remains valid; if not, retain the verified starting position
+ *    (no unbounded push-out teleportation during normal movement).
  */
 export function resolveSweptCircleAabbMovement(
   startX: number,
@@ -321,45 +326,73 @@ export function resolveSweptCircleAabbMovement(
   colliders: readonly StaticColliderBox[],
   bounds: WorldBounds2D,
 ): CollisionResolutionResult {
+  const startValid = isPositionValid(startX, startZ, radius, colliders, bounds);
+  if (!startValid) {
+    const recovered = pushOutCircleFromAabbs(
+      startX,
+      startZ,
+      radius,
+      colliders,
+      bounds,
+    );
+    const recoveredValid = isPositionValid(
+      recovered.x,
+      recovered.z,
+      radius,
+      colliders,
+      bounds,
+    );
+    if (recoveredValid) {
+      return {
+        x: recovered.x,
+        z: recovered.z,
+        blockedX: true,
+        blockedZ: true,
+        valid: true,
+        recovered: true,
+      };
+    }
+    return {
+      x: startX,
+      z: startZ,
+      blockedX: true,
+      blockedZ: true,
+      valid: false,
+      recovered: false,
+    };
+  }
+
   // Bounds represent player-center limits directly (no double radius subtraction).
-  const clampedStartX = clampCoordinate(startX, bounds.minX, bounds.maxX);
-  const clampedStartZ = clampCoordinate(startZ, bounds.minZ, bounds.maxZ);
   const clampedTargetX = clampCoordinate(candidateX, bounds.minX, bounds.maxX);
   const clampedTargetZ = clampCoordinate(candidateZ, bounds.minZ, bounds.maxZ);
 
   const resolvedX = sweepCircleAxisX(
-    clampedStartX,
-    clampedStartZ,
+    startX,
+    startZ,
     clampedTargetX,
     radius,
     colliders,
   );
   const resolvedZ = sweepCircleAxisZ(
     resolvedX,
-    clampedStartZ,
+    startZ,
     clampedTargetZ,
     radius,
     colliders,
   );
 
-  let finalX = clampCoordinate(resolvedX, bounds.minX, bounds.maxX);
-  let finalZ = clampCoordinate(resolvedZ, bounds.minZ, bounds.maxZ);
+  const finalX = clampCoordinate(resolvedX, bounds.minX, bounds.maxX);
+  const finalZ = clampCoordinate(resolvedZ, bounds.minZ, bounds.maxZ);
 
   if (!isPositionValid(finalX, finalZ, radius, colliders, bounds)) {
-    const pushed = pushOutCircleFromAabbs(
-      finalX,
-      finalZ,
-      radius,
-      colliders,
-      bounds,
-    );
-    if (isPositionValid(pushed.x, pushed.z, radius, colliders, bounds)) {
-      finalX = pushed.x;
-      finalZ = pushed.z;
-    } else if (isPositionValid(clampedStartX, clampedStartZ, radius, colliders, bounds)) {
-      finalX = clampedStartX;
-      finalZ = clampedStartZ;
-    }
+    return {
+      x: startX,
+      z: startZ,
+      blockedX: true,
+      blockedZ: true,
+      valid: true,
+      recovered: false,
+    };
   }
 
   return {
@@ -367,6 +400,8 @@ export function resolveSweptCircleAabbMovement(
     z: finalZ,
     blockedX: Math.abs(finalX - clampedTargetX) > COLLISION_CONTACT_EPS,
     blockedZ: Math.abs(finalZ - clampedTargetZ) > COLLISION_CONTACT_EPS,
+    valid: true,
+    recovered: false,
   };
 }
 
@@ -392,6 +427,7 @@ export function resolveSafeSpawnPosition(
     return {
       x: preferredX,
       z: preferredZ,
+      valid: true,
       usedFallback: false,
       reason: null,
     };
@@ -402,6 +438,7 @@ export function resolveSafeSpawnPosition(
       return {
         x: fx,
         z: fz,
+        valid: true,
         usedFallback: true,
         reason: `Preferred spawn [${preferredX}, ${preferredZ}] failed collider/bounds validation; using fallback [${fx}, ${fz}].`,
       };
@@ -415,10 +452,21 @@ export function resolveSafeSpawnPosition(
     colliders,
     bounds,
   );
+  if (isPositionValid(pushed.x, pushed.z, radius, colliders, bounds)) {
+    return {
+      x: pushed.x,
+      z: pushed.z,
+      valid: true,
+      usedFallback: true,
+      reason: `Preferred spawn [${preferredX}, ${preferredZ}] and preset fallbacks failed validation; recovered to [${pushed.x.toFixed(3)}, ${pushed.z.toFixed(3)}].`,
+    };
+  }
+
   return {
-    x: pushed.x,
-    z: pushed.z,
+    x: preferredX,
+    z: preferredZ,
+    valid: false,
     usedFallback: true,
-    reason: `Preferred spawn [${preferredX}, ${preferredZ}] and preset fallbacks failed validation; pushed to [${pushed.x.toFixed(3)}, ${pushed.z.toFixed(3)}].`,
+    reason: `Spawn validation failed: no collision-free position found near [${preferredX}, ${preferredZ}].`,
   };
 }

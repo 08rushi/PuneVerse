@@ -64,16 +64,26 @@ export interface KeyboardInputController {
   clear: () => void;
   setPaused: (paused: boolean) => void;
   setExternalOwnerActive: (active: boolean) => void;
+  setInteractHandler: (handler: (() => void) | null) => void;
+  isViewportFocused: () => boolean;
   attach: (viewportEl: HTMLElement) => () => void;
   getPressedCount: () => number;
 }
 
-function doesViewportOwnFocus(viewportEl: HTMLElement | null): boolean {
+function isInteractKey(event: Pick<KeyboardEvent, 'code' | 'key'>): boolean {
+  if (event.code === 'KeyE') return true;
+  return event.key?.toLowerCase() === 'e';
+}
+
+export function doesViewportOwnGameplayFocus(
+  viewportEl: HTMLElement | null,
+): boolean {
   if (!viewportEl || typeof document === 'undefined') return false;
   const active = document.activeElement;
   if (!(active instanceof HTMLElement)) return false;
-  if (viewportEl.contains(active)) return true;
-  // Support focus handoff from the parent shell scene region (tabIndex=-1).
+  if (active === viewportEl) return true;
+  // Support focus handoff from the parent shell scene region (tabIndex=-1),
+  // while excluding interactive child controls such as the native hotspot button.
   const parent = viewportEl.parentElement;
   return parent !== null && active === parent;
 }
@@ -82,6 +92,8 @@ export function createKeyboardInputController(): KeyboardInputController {
   const pressedKeys = new Set<MoveKey>();
   let paused = false;
   let externalOwnerActive = false;
+  let interactKeyHeld = false;
+  let interactHandler: (() => void) | null = null;
   let attachedViewport: HTMLElement | null = null;
 
   const clear = () => {
@@ -104,10 +116,18 @@ export function createKeyboardInputController(): KeyboardInputController {
     }
   };
 
+  const setInteractHandler = (handler: (() => void) | null) => {
+    interactHandler = handler;
+  };
+
   const sampleAxes = (
     out: MovementInputAxes = { forward: 0, right: 0 },
   ): MovementInputAxes => {
-    if (paused || externalOwnerActive || !doesViewportOwnFocus(attachedViewport)) {
+    if (
+      paused ||
+      externalOwnerActive ||
+      !doesViewportOwnGameplayFocus(attachedViewport)
+    ) {
       out.forward = 0;
       out.right = 0;
       return out;
@@ -119,13 +139,32 @@ export function createKeyboardInputController(): KeyboardInputController {
     attachedViewport = viewportEl;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isInteractKey(event)) {
+        const wasHeld = interactKeyHeld;
+        interactKeyHeld = true;
+        if (
+          paused ||
+          externalOwnerActive ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.metaKey ||
+          !doesViewportOwnGameplayFocus(viewportEl)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        if (event.repeat || wasHeld) return;
+        interactHandler?.();
+        return;
+      }
+
       if (paused || externalOwnerActive) return;
       if (event.ctrlKey || event.altKey || event.metaKey) return;
 
       const moveKey = resolveMoveKey(event);
       if (!moveKey) return;
 
-      if (!doesViewportOwnFocus(viewportEl)) return;
+      if (!doesViewportOwnGameplayFocus(viewportEl)) return;
 
       event.preventDefault();
       if (event.repeat) return;
@@ -134,6 +173,9 @@ export function createKeyboardInputController(): KeyboardInputController {
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
+      if (isInteractKey(event)) {
+        interactKeyHeld = false;
+      }
       const moveKey = resolveMoveKey(event);
       if (!moveKey) return;
       pressedKeys.delete(moveKey);
@@ -141,11 +183,13 @@ export function createKeyboardInputController(): KeyboardInputController {
 
     const handleWindowBlur = () => {
       pressedKeys.clear();
+      interactKeyHeld = false;
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') {
         pressedKeys.clear();
+        interactKeyHeld = false;
       }
     };
 
@@ -153,7 +197,7 @@ export function createKeyboardInputController(): KeyboardInputController {
       const nextTarget = event.relatedTarget;
       if (
         nextTarget instanceof HTMLElement &&
-        (viewportEl.contains(nextTarget) || nextTarget === viewportEl.parentElement)
+        (nextTarget === viewportEl || nextTarget === viewportEl.parentElement)
       ) {
         return;
       }
@@ -186,6 +230,8 @@ export function createKeyboardInputController(): KeyboardInputController {
     clear,
     setPaused,
     setExternalOwnerActive,
+    setInteractHandler,
+    isViewportFocused: () => doesViewportOwnGameplayFocus(attachedViewport),
     attach,
     getPressedCount: () => pressedKeys.size,
   };

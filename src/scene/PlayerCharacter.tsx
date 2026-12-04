@@ -12,6 +12,11 @@ import {
   type StaticColliderBox,
 } from '../engine/collision';
 import {
+  PROFILE_HOTSPOT,
+  isWithinHotspotRange,
+  type ProfileHotspotSpec,
+} from '../engine/profileHotspot';
+import {
   MAX_SIM_DELTA_S,
   PROTOTYPE_WORLD_BOUNDS,
   stepPlayerMovement,
@@ -35,7 +40,11 @@ interface PlayerCharacterProps {
   isPaused: boolean;
   sampleInputAxes: (out?: MovementInputAxes) => MovementInputAxes;
   colliders?: readonly StaticColliderBox[];
+  hotspot?: ProfileHotspotSpec;
   onLocomotionChange?: (locomotion: LocomotionState) => void;
+  onHotspotEligibilityChange?: (eligible: boolean) => void;
+  onSceneError?: (message: string) => void;
+  livePositionRef?: React.RefObject<{ x: number; z: number }>;
   positionRef?: React.RefObject<PlayerHudInfo>;
 }
 
@@ -54,7 +63,11 @@ export function PlayerCharacter({
   isPaused,
   sampleInputAxes,
   colliders = [],
+  hotspot = PROFILE_HOTSPOT,
   onLocomotionChange,
+  onHotspotEligibilityChange,
+  onSceneError,
+  livePositionRef,
   positionRef,
 }: PlayerCharacterProps) {
   const { scene, animations } = useGLTF(CHARACTER_ASSET_PATH);
@@ -89,11 +102,24 @@ export function PlayerCharacter({
     yaw: INITIAL_YAW_RAD,
   });
 
+  const lastHotspotEligibleRef = useRef<boolean | null>(null);
+  const reportedErrorRef = useRef<boolean>(false);
+
   useEffect(() => {
+    if (!validatedSpawn.valid) {
+      if (!reportedErrorRef.current) {
+        reportedErrorRef.current = true;
+        onSceneError?.(
+          validatedSpawn.reason ??
+            'Failed to find a collision-free player spawn position.',
+        );
+      }
+      return;
+    }
     if (validatedSpawn.usedFallback && validatedSpawn.reason) {
       console.warn(`[PlayerCharacter] ${validatedSpawn.reason}`);
     }
-  }, [validatedSpawn]);
+  }, [onSceneError, validatedSpawn]);
 
   const camPosRef = useRef<CameraPoint3D>({ x: 0, y: 0, z: 0 });
   const camTargetRef = useRef<CameraPoint3D>({ x: 0, y: 0, z: 0 });
@@ -190,10 +216,20 @@ export function PlayerCharacter({
     }
 
     activeModeRef.current = 'idle';
+    if (livePositionRef?.current) {
+      livePositionRef.current.x = motion.x;
+      livePositionRef.current.z = motion.z;
+    }
     if (positionRef?.current) {
       positionRef.current.locomotion = 'idle';
       positionRef.current.x = motion.x;
       positionRef.current.z = motion.z;
+    }
+
+    const initialEligible = isWithinHotspotRange(motion.x, motion.z, hotspot);
+    if (lastHotspotEligibleRef.current !== initialEligible) {
+      lastHotspotEligibleRef.current = initialEligible;
+      onHotspotEligibilityChange?.(initialEligible);
     }
 
     const paused = isPausedRef.current;
@@ -207,7 +243,15 @@ export function PlayerCharacter({
       mixerRef.current = null;
       actionsRef.current = { idle: null, walk: null };
     };
-  }, [animations, camera, clonedScene, positionRef]);
+  }, [
+    animations,
+    camera,
+    clonedScene,
+    hotspot,
+    livePositionRef,
+    onHotspotEligibilityChange,
+    positionRef,
+  ]);
 
   useEffect(() => {
     const mixer = mixerRef.current;
@@ -241,8 +285,29 @@ export function PlayerCharacter({
       PLAYER_COLLISION_RADIUS,
     );
 
+    if (!step.valid) {
+      if (!reportedErrorRef.current) {
+        reportedErrorRef.current = true;
+        onSceneError?.(
+          'Player collision state could not recover a valid street position.',
+        );
+      }
+      return;
+    }
+
     group.position.set(motion.x, motion.y, motion.z);
     group.rotation.y = motion.yaw;
+
+    if (livePositionRef?.current) {
+      livePositionRef.current.x = motion.x;
+      livePositionRef.current.z = motion.z;
+    }
+
+    const nextEligible = isWithinHotspotRange(motion.x, motion.z, hotspot);
+    if (nextEligible !== lastHotspotEligibleRef.current) {
+      lastHotspotEligibleRef.current = nextEligible;
+      onHotspotEligibilityChange?.(nextEligible);
+    }
 
     const nextMode = step.locomotion;
     if (nextMode !== activeModeRef.current) {
