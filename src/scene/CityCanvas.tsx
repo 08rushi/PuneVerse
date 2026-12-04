@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import type { StaticColliderBox } from '../engine/collision';
@@ -61,7 +61,7 @@ const INITIAL_CAMERA_POS: readonly [number, number, number] = [
 
 const WARMUP_FRAMES = 24;
 const REPORT_INTERVAL_MS = 500;
-const MAX_FRAME_SAMPLES = 2400;
+const MAX_FRAME_SAMPLES = 7200;
 
 function StatsReporter({
   isPaused,
@@ -202,6 +202,17 @@ export default function CityCanvas({
     x: 0,
     z: 5.8,
   });
+  const isUnmountingRef = useRef(false);
+  const detachContextLostRef = useRef<(() => void) | null>(null);
+
+  useLayoutEffect(() => {
+    isUnmountingRef.current = false;
+    return () => {
+      isUnmountingRef.current = true;
+      detachContextLostRef.current?.();
+      detachContextLostRef.current = null;
+    };
+  }, []);
 
   return (
     <Canvas
@@ -218,14 +229,16 @@ export default function CityCanvas({
       }}
       onCreated={({ gl }) => {
         const canvas = gl.domElement;
-        canvas.addEventListener(
-          'webglcontextlost',
-          (event) => {
-            event.preventDefault();
-            onRenderError?.('WebGL rendering context was lost.');
-          },
-          false,
-        );
+        const handleContextLost = (event: Event) => {
+          event.preventDefault();
+          if (isUnmountingRef.current) return;
+          onRenderError?.('WebGL rendering context was lost.');
+        };
+        detachContextLostRef.current?.();
+        canvas.addEventListener('webglcontextlost', handleContextLost, false);
+        detachContextLostRef.current = () => {
+          canvas.removeEventListener('webglcontextlost', handleContextLost, false);
+        };
       }}
     >
       <EnvironmentSetup />
@@ -251,11 +264,13 @@ export default function CityCanvas({
           livePositionRef={livePositionRef}
           positionRef={playerInfoRef}
         />
-        <StatsReporter
-          isPaused={isProfileOpen}
-          playerInfoRef={playerInfoRef}
-          onStatsUpdate={onStatsUpdate}
-        />
+        {onStatsUpdate ? (
+          <StatsReporter
+            isPaused={isProfileOpen}
+            playerInfoRef={playerInfoRef}
+            onStatsUpdate={onStatsUpdate}
+          />
+        ) : null}
       </Suspense>
     </Canvas>
   );
