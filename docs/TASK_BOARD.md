@@ -1,19 +1,23 @@
 # Task board
 
-| Task | Owner | Status | Commit |
-| --- | --- | --- | --- |
-| PV-P0-002-D · Next.js foundation | Codex | Integrated | `dd24fa5db279fab5f101bbfafcc3f81170ecf59b` |
-| Batch 05 · 3D dependencies, scene contract and asset integration | Codex / Antigravity | Integrated | `a4ece16c574eae37585e44a77d834d7a1899a6c4` |
-| PV-P0-001-E · Static 3D street | Antigravity | Integrated | `ab7d547` |
-| PV-P0-002-G · Application shell and demo profile | Codex | Integrated | `4163784` |
-| PV-P0-INT-002 · Batch 07 viewport wiring and licence links | Antigravity | Integrated | `b9ef6b880d84c8d4907e6b7724a0a1d489dde1ac` |
-| PV-P0-002-H · Batch 08 profile reliability and regression preparation | Codex | In review | Batch 07 merge baseline `02ba429` |
-| Batch 08 · Animated player | Antigravity | In development | Batch 07 merge baseline `02ba429` |
+Phase 0 remains open pending Batch 13 integrated validation.
 
-## Regression checklist
+| Milestone | Status | Reference |
+| --- | --- | --- |
+| Foundation, assets and 3D dependencies | Integrated | `a4ece16` |
+| Static street, shell and licences | Integrated | `02ba429` |
+| Animated player and profile reliability | Integrated | `96c8fd3` |
+| Movement, collision, joystick and bounded layout | Integrated | `a82456d` |
+| Batch 12 hotspot and accessible nearby-profile button | Integrated | `0db1ac418d6e53ed2565d812b1b5e0820f2b9d75` |
+| Batch 13 shell cleanup and HUD opt-in (PV-P0-002-P) | Pending review | Base `1e82c1d2805304146f93487a787c752f3087b761` |
+| Batch 13 engine regression and recovery (PV-P0-001-J) | PENDING integration | Antigravity |
 
-- **Verified in Batch 08:** Lint, type-check, production build, and production startup with HTTP smoke checks. These checks cover the build and server response.
-- **Pending local browser verification:** WebGL initialization, visible assets, desktop and physical mobile layout and touch, and console errors. Test WebGL-unavailable and asset-load failure fallbacks and confirm recovery after reload.
-- **Pending local dialog verification:** Open the demo by mouse, keyboard and touch. Check immediate expanded-state updates, Close and Escape, initial focus, Tab containment, and focus restoration without scrolling. Test rapid repeated opens and closes. Verify invalid IDs leave the active state alone if the preview exposes that path.
-- **Blocked on animated-player integration:** Verify animation pauses while the modal is open and resumes after dismissal.
-- **Blocked on gameplay:** Verify keyboard movement and camera input pause and resume, held input clears on open, and the scene hotspot works via E, click and touch. Check unknown IDs, repeated requests, and viewport focus after scene-triggered dismissal.
+Batch 12 desktop browser regression for the integrated hotspot and native button was reported as passed. Retest after Batch 13 integration.
+
+## Batch 13 acceptance evidence
+
+- **Codex checkout:** Lint, type-check, production build, diff check and HTTP smoke passed for the shell commit. The HUD query predicate passed in isolation. Browser and hydration evidence remain PENDING.
+- **PENDING integrated engine tests:** Run `npm run test:engine` (Antigravity owns the runner and 19 logic groups). Record the command output against the integrated commit.
+- **PENDING accessibility:** Verify keyboard focus order, visible focus, out-of-range feedback, native button accessible name and description, Enter and Space, and screen-reader behavior. Verify dialog focus, scrolling, Close and Escape, restored focus without scrolling, first-request protection, and unknown ID rejection.
+- **PENDING gameplay and devices:** Verify E, marker click and tap, modal interruption, fresh input, collision recovery, physical mobile portrait and landscape rotation, hybrid hints, and no overflow.
+- **PENDING recovery and diagnostics:** Verify WebGL-unavailable and asset-load failure messaging and retry behavior. In the integrated build, confirm the HUD and sampling are off by default and enabled at `/?perfHud=1`. Record actual measurements and device details if measured.

@@ -1,14 +1,20 @@
 # Phase 0 architecture
 
-PuneVerse uses Next.js App Router, React 19, TypeScript, and CSS Modules. The server route mounts the client shell. The integrated `CityViewport` supplies the client-only Three.js scene, with React Three Fiber and Drei. Antigravity owns its loading and rendering fallbacks.
+The Next.js server route mounts the client shell. The client-only CityViewport renders the Three.js scene using React Three Fiber and Drei. The shell owns the bounded viewport layout, control hints, fictional profile lookup, and canonical modal state.
 
-The client shell owns the active fictional profile. `src/types/sceneBridge.ts` defines `ProfileTriggerRequest` (profile ID and input method) and `CityViewportProps` (open callback, modal pause signal, and optional performance HUD). Callbacks stay inside the client tree. The shell rejects unknown IDs and ignores requests while a profile is active.
+## Hotspot and focus
 
-Close and Escape clear shell state. The native dialog follows that state, then the shell restores focus to the demo trigger or viewport without scrolling. The scene consumes `isProfileOpen` as its pause signal. Antigravity owns pausing and resuming character animation and, as gameplay lands, gating movement and camera input and clearing held inputs before resuming.
+The scene checks proximity from the resolved player position, using the provisional 2 m radius. E, marker click or tap, and the native nearby-profile button use the scene bridge in `src/types/sceneBridge.ts`. The shell rejects unknown IDs and preserves the first accepted request. The native dialog handles initial focus and containment. On dismissal the shell restores focus without scrolling to the available nearby button or the gameplay viewport, with the labelled scene region as a fallback.
+
+## Input, collision and diagnostics
+
+Antigravity owns viewport-scoped keyboard input, joystick pointer ownership and touch input. Both use the shared movement pipeline. `isProfileOpen` is the scene pause signal. The scene clears held input and requires fresh input after dismissal. Swept circle–AABB collision validates the starting position and attempts bounded recovery if needed. Recovery is separate from locomotion, and failure to find a valid position takes the scene error path.
+
+The shell reads `/?perfHud=1` on the client and passes `showPerfHud` through the existing bridge. Reporting defaults off. The scene owns the HUD and is responsible for mounting performance sampling only when reporting is enabled. The planned runner contract is `npm run test:engine`, owned by Antigravity.
 
 | Owner | Scope |
 | --- | --- |
-| Codex | Application shell, profile state and dialog, accessibility, root configuration, shared dependencies and types, coordination documentation and integration checks |
-| Antigravity | Assets, scene and renderer, character loading and animation, performance measurement, engine and game input |
+| Codex | Shell, profile dialog and accessibility, shared configuration and bridge types, coordination docs and integration checks |
+| Antigravity | Assets, scene recovery, hotspot, renderer and performance sampling, character, movement, collision, joystick and engine tests |
 
 Reviewed task changes enter `main` through pull requests from separate development clones.
