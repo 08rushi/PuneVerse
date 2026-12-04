@@ -3,18 +3,10 @@
 import { useEffect, useMemo } from 'react';
 import { useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
-import {
-  STREET_PLACEMENTS,
-  UNIQUE_STREET_ASSET_PATHS,
-  type StreetPlacement,
-} from './streetLayout';
+import type { ResolvedWorldPlacement } from '../engine/worldRuntime';
 
-for (const assetPath of UNIQUE_STREET_ASSET_PATHS) {
-  useGLTF.preload(assetPath);
-}
-
-function StreetAssetInstance({ item }: { item: StreetPlacement }) {
-  const { scene } = useGLTF(item.assetPath);
+function StreetAssetInstance({ item }: { item: ResolvedWorldPlacement }) {
+  const { scene } = useGLTF(item.assetUrl);
 
   const clonedScene = useMemo(() => scene.clone(true), [scene]);
 
@@ -22,22 +14,30 @@ function StreetAssetInstance({ item }: { item: StreetPlacement }) {
     <primitive
       object={clonedScene}
       position={item.position}
-      rotation={[0, item.rotationY ?? 0, 0]}
+      rotation={[0, item.rotationY, 0]}
       scale={item.scale}
     />
   );
 }
 
-export function CityStreet() {
+interface CityStreetProps {
+  placements: readonly ResolvedWorldPlacement[];
+  uniqueAssetUrls: readonly string[];
+}
+
+export function CityStreet({ placements, uniqueAssetUrls }: CityStreetProps) {
   const invalidate = useThree((state) => state.invalidate);
 
   useEffect(() => {
+    for (const assetUrl of uniqueAssetUrls) {
+      useGLTF.preload(assetUrl);
+    }
     invalidate();
-  }, [invalidate]);
+  }, [invalidate, uniqueAssetUrls]);
 
   return (
     <group name="pune-static-street">
-      {STREET_PLACEMENTS.map((item) => (
+      {placements.map((item) => (
         <StreetAssetInstance key={item.id} item={item} />
       ))}
     </group>

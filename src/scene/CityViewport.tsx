@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,13 +21,16 @@ import {
   sampleExclusiveMovementAxes,
 } from '../engine/touchInput';
 import {
-  PROFILE_HOTSPOT,
   createHotspotActivationCoordinator,
   createMarkerGestureTracker,
   isWithinHotspotRange,
   type HotspotActivationCoordinator,
 } from '../engine/profileHotspot';
-import { UNIQUE_STREET_ASSET_PATHS } from './streetLayout';
+import {
+  compileWorldRuntime,
+  type CompiledWorldRuntime,
+} from '../engine/worldRuntime';
+import { PHASE0_WORLD } from '../world/phase0World';
 import type { CityViewportProps } from '../types/sceneBridge';
 import type { RendererStatsSnapshot } from './CityCanvas';
 import { TouchJoystick } from './TouchJoystick';
@@ -106,7 +110,40 @@ export default function CityViewport({
   onOpenProfile,
   isProfileOpen,
   showPerfHud = false,
+  world,
+  isProfileIdValid,
 }: CityViewportProps) {
+  const activeWorld = world ?? PHASE0_WORLD;
+  const compiledResult = useMemo<{
+    runtime: CompiledWorldRuntime | null;
+    error: string | null;
+  }>(() => {
+    try {
+      // PV-P1-002-C integration seam: run validateWorld(activeWorld) before compilation.
+      const runtime = compileWorldRuntime(activeWorld);
+      if (!runtime.spawn.valid) {
+        return {
+          runtime,
+          error:
+            runtime.spawn.reason ??
+            'Failed to find a collision-free player spawn position.',
+        };
+      }
+      return { runtime, error: null };
+    } catch (error) {
+      return {
+        runtime: null,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Failed to compile world configuration.',
+      };
+    }
+  }, [activeWorld]);
+
+  const compiledRuntime = compiledResult.runtime;
+  const activeHotspot = compiledRuntime?.profileHotspot ?? null;
+
   const webglReady = useSyncExternalStore(
     subscribeWebGLSupport,
     getClientWebGLSupport,
@@ -121,9 +158,13 @@ export default function CityViewport({
   const viewportRef = useRef<HTMLDivElement>(null);
   const nearbyButtonRef = useRef<HTMLButtonElement>(null);
   const inputControllerRef = useRef<KeyboardInputController | null>(null);
-  const livePositionRef = useRef<{ x: number; z: number }>({ x: 0, z: 5.8 });
+  const livePositionRef = useRef<{ x: number; z: number }>({
+    x: compiledRuntime?.spawn.x ?? activeWorld.defaultSpawn.position[0],
+    z: compiledRuntime?.spawn.z ?? activeWorld.defaultSpawn.position[2],
+  });
   const isProfileOpenRef = useRef<boolean>(isProfileOpen);
   const onOpenProfileRef = useRef(onOpenProfile);
+  const isProfileIdValidRef = useRef(isProfileIdValid);
   const activationCoordinatorRef = useRef<HotspotActivationCoordinator | null>(null);
 
   const [touchController] = useState(() => createTouchInputController());
@@ -138,6 +179,23 @@ export default function CityViewport({
   }, [onOpenProfile]);
 
   useEffect(() => {
+    isProfileIdValidRef.current = isProfileIdValid;
+  }, [isProfileIdValid]);
+
+  useEffect(() => {
+    if (!compiledRuntime) return;
+    livePositionRef.current.x = compiledRuntime.spawn.x;
+    livePositionRef.current.z = compiledRuntime.spawn.z;
+    void import('@react-three/drei')
+      .then(({ useGLTF }) => {
+        for (const assetUrl of compiledRuntime.preloadAssetUrls) {
+          useGLTF.preload(assetUrl);
+        }
+      })
+      .catch(() => {});
+  }, [compiledRuntime]);
+
+  useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
 
@@ -146,8 +204,10 @@ export default function CityViewport({
     inputControllerRef.current = controller;
 
     const coordinator = createHotspotActivationCoordinator({
-      hotspot: PROFILE_HOTSPOT,
+      hotspot: activeHotspot,
       getPlayerPosition: () => livePositionRef.current,
+      isProfileIdValid: (profileId) =>
+        isProfileIdValidRef.current?.(profileId) ?? false,
       isModalOpen: () => isProfileOpenRef.current,
       isJoystickOwned: () => touchController.isOwned(),
       isViewportKeyboardFocused: () => controller.isViewportFocused(),
@@ -198,7 +258,7 @@ export default function CityViewport({
         inputControllerRef.current = null;
       }
     };
-  }, [markerTracker, touchController]);
+  }, [activeHotspot, markerTracker, touchController]);
 
   useEffect(() => {
     inputControllerRef.current?.setPaused(isProfileOpen);
@@ -229,26 +289,28 @@ export default function CityViewport({
 
   const canStartMarkerGesture = useCallback(
     () =>
+      activeHotspot !== null &&
       !isProfileOpenRef.current &&
       !touchController.isOwned() &&
       isWithinHotspotRange(
         livePositionRef.current.x,
         livePositionRef.current.z,
-        PROFILE_HOTSPOT,
+        activeHotspot,
       ),
-    [touchController],
+    [activeHotspot, touchController],
   );
 
   const isMarkerGestureStillValid = useCallback(
     () =>
+      activeHotspot !== null &&
       !isProfileOpenRef.current &&
       !touchController.isOwned() &&
       isWithinHotspotRange(
         livePositionRef.current.x,
         livePositionRef.current.z,
-        PROFILE_HOTSPOT,
+        activeHotspot,
       ),
-    [touchController],
+    [activeHotspot, touchController],
   );
 
   const handleActivateFromMarker = useCallback(
@@ -269,10 +331,11 @@ export default function CityViewport({
     notifyWebGLRecheck();
     void import('@react-three/drei')
       .then(({ useGLTF }) => {
-        for (const assetPath of UNIQUE_STREET_ASSET_PATHS) {
-          useGLTF.clear(assetPath);
+        if (compiledRuntime) {
+          for (const assetUrl of compiledRuntime.preloadAssetUrls) {
+            useGLTF.clear(assetUrl);
+          }
         }
-        useGLTF.clear('/assets/models/character/Casual_Male.gltf');
       })
       .catch(() => {})
       .finally(() => {
@@ -281,7 +344,7 @@ export default function CityViewport({
         setStats(null);
         setSceneRetryKey((prev) => prev + 1);
       });
-  }, []);
+  }, [compiledRuntime]);
 
   const handlePointerDown = useCallback(() => {
     if (isProfileOpen) return;
@@ -291,6 +354,8 @@ export default function CityViewport({
     }
   }, [isProfileOpen]);
 
+  const effectiveSceneError = compiledResult.error ?? runtimeError;
+
   return (
     <div
       ref={viewportRef}
@@ -299,13 +364,13 @@ export default function CityViewport({
       aria-label="Interactive 3D city — focus and use WASD or arrow keys to walk"
       onPointerDown={handlePointerDown}
     >
-      {webglReady === false || runtimeError ? (
+      {webglReady === false || effectiveSceneError || !compiledRuntime ? (
         <div className="pv-fallback" role="alert">
           <p className="pv-fallback-title">
             {webglReady === false ? 'WebGL Unavailable' : '3D Scene Unavailable'}
           </p>
           <p className="pv-fallback-body">
-            {runtimeError ??
+            {effectiveSceneError ??
               'This browser or device could not initialize WebGL for the 3D city view.'}
           </p>
           <button
@@ -320,11 +385,14 @@ export default function CityViewport({
           </button>
         </div>
       ) : webglReady === true ? (
-        <SceneErrorBoundary key={sceneRetryKey} onError={setRuntimeError}>
+        <SceneErrorBoundary
+          key={`${compiledRuntime.worldId}:${sceneRetryKey}`}
+          onError={setRuntimeError}
+        >
           <CityCanvas
+            compiledWorld={compiledRuntime}
             isProfileOpen={isProfileOpen}
             sampleInputAxes={sampleInputAxes}
-            hotspot={PROFILE_HOTSPOT}
             isHotspotEligible={isHotspotEligible}
             markerGestureTracker={markerTracker}
             canStartMarkerGesture={canStartMarkerGesture}
@@ -341,45 +409,47 @@ export default function CityViewport({
               Loading street assets ({Math.round(loadingState.progress)}%)
             </div>
           )}
-          <div
-            className="pv-hotspot-hud"
-            hidden={isProfileOpen}
-            aria-hidden={isProfileOpen || undefined}
-            data-eligible={isHotspotEligible ? 'true' : 'false'}
-            data-modal-open={isProfileOpen ? 'true' : 'false'}
-          >
-            <button
-              ref={nearbyButtonRef}
-              type="button"
-              className="pv-hotspot-button"
-              data-pv-profile-trigger="nearby"
-              aria-label="Open nearby profile"
-              aria-describedby="pv-hotspot-status"
-              disabled={!isHotspotEligible}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-              }}
-              onClick={(event) => {
-                const nativeEvent = event.nativeEvent;
-                const isTouch =
-                  'pointerType' in nativeEvent &&
-                  nativeEvent.pointerType === 'touch';
-                activationCoordinatorRef.current?.activate('native-button', {
-                  inputMethod:
-                    event.detail === 0 ? 'keyboard' : isTouch ? 'touch' : 'click',
-                });
-              }}
+          {compiledRuntime.profileHotspot ? (
+            <div
+              className="pv-hotspot-hud"
+              hidden={isProfileOpen}
+              aria-hidden={isProfileOpen || undefined}
+              data-eligible={isHotspotEligible ? 'true' : 'false'}
+              data-modal-open={isProfileOpen ? 'true' : 'false'}
             >
-              {isHotspotEligible
-                ? 'Open nearby profile'
-                : 'Nearby profile (out of range)'}
-            </button>
-            <span id="pv-hotspot-status" className="pv-hotspot-status">
-              {isHotspotEligible
-                ? 'Within 2m · Press E or click/tap marker'
-                : 'Walk within 2m of plaza marker'}
-            </span>
-          </div>
+              <button
+                ref={nearbyButtonRef}
+                type="button"
+                className="pv-hotspot-button"
+                data-pv-profile-trigger="nearby"
+                aria-label="Open nearby profile"
+                aria-describedby="pv-hotspot-status"
+                disabled={!isHotspotEligible}
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                }}
+                onClick={(event) => {
+                  const nativeEvent = event.nativeEvent;
+                  const isTouch =
+                    'pointerType' in nativeEvent &&
+                    nativeEvent.pointerType === 'touch';
+                  activationCoordinatorRef.current?.activate('native-button', {
+                    inputMethod:
+                      event.detail === 0 ? 'keyboard' : isTouch ? 'touch' : 'click',
+                  });
+                }}
+              >
+                {isHotspotEligible
+                  ? 'Open nearby profile'
+                  : 'Nearby profile (out of range)'}
+              </button>
+              <span id="pv-hotspot-status" className="pv-hotspot-status">
+                {isHotspotEligible
+                  ? 'Within 2m · Press E or click/tap marker'
+                  : 'Walk within 2m of plaza marker'}
+              </span>
+            </div>
+          ) : null}
           <TouchJoystick controller={touchController} isPaused={isProfileOpen} />
           {showPerfHud && stats && (
             <aside className="pv-perf-hud" aria-label="Renderer statistics">

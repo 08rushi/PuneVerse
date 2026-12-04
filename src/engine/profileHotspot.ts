@@ -5,18 +5,11 @@ import {
   type StaticColliderBox,
   type WorldBounds2D,
 } from './collision';
+import type { ProfileHotspotSpec } from '../types/world';
 import type { ProfileTriggerRequest } from '../types/sceneBridge';
-import { getFictionalProfile, sampleProfileId } from '../app/data/fictionalProfiles';
+import { PHASE0_WORLD } from '../world/phase0World';
 
-export interface ProfileHotspotSpec {
-  readonly id: string;
-  readonly profileId: string;
-  readonly label: string;
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly interactionRadius: number;
-}
+export type { ProfileHotspotSpec };
 
 export interface HotspotPlacementValidation {
   readonly valid: boolean;
@@ -33,6 +26,7 @@ export type HotspotActivationSource =
 
 export type HotspotRejectionReason =
   | 'disposed'
+  | 'no-hotspot'
   | 'pending-activation'
   | 'modal-open'
   | 'host-rejected'
@@ -50,15 +44,9 @@ export interface HotspotActivationResult {
 export const PROFILE_HOTSPOT_RADIUS_M = 2.0;
 export const HOTSPOT_POINTER_DRAG_THRESHOLD_PX = 8;
 
-export const PROFILE_HOTSPOT: ProfileHotspotSpec = {
-  id: 'aditya-patil-plaza-marker',
-  profileId: sampleProfileId,
-  label: 'Aditya Patil',
-  x: 0.0,
-  y: 0.16,
-  z: -5.2,
-  interactionRadius: PROFILE_HOTSPOT_RADIUS_M,
-};
+// Compatibility export derived from canonical Phase 0 world definition.
+export const PROFILE_HOTSPOT: ProfileHotspotSpec =
+  PHASE0_WORLD.profileHotspots[0];
 
 export function getHotspotDistanceSq(
   playerX: number,
@@ -87,8 +75,8 @@ export function validateHotspotPlacement(
   colliders: readonly StaticColliderBox[],
   bounds: WorldBounds2D,
   playerRadius: number = PLAYER_COLLISION_RADIUS,
-  spawnX: number = 0,
-  spawnZ: number = 5.8,
+  spawnX: number = PHASE0_WORLD.defaultSpawn.position[0],
+  spawnZ: number = PHASE0_WORLD.defaultSpawn.position[2],
 ): HotspotPlacementValidation {
   const valid = isPositionValid(hotspot.x, hotspot.z, playerRadius, colliders, bounds);
 
@@ -249,8 +237,9 @@ export function createMarkerGestureTracker(
 }
 
 export interface HotspotActivationCoordinatorOptions {
-  hotspot?: ProfileHotspotSpec;
+  hotspot?: ProfileHotspotSpec | null;
   getPlayerPosition: () => { readonly x: number; readonly z: number };
+  isProfileIdValid?: (profileId: string) => boolean;
   isProfileValid?: (profileId: string) => boolean;
   isModalOpen: () => boolean;
   isJoystickOwned: () => boolean;
@@ -282,10 +271,10 @@ type ActivationPhase = 'idle' | 'pending-open' | 'modal-open';
 export function createHotspotActivationCoordinator(
   options: HotspotActivationCoordinatorOptions,
 ): HotspotActivationCoordinator {
-  const hotspot = options.hotspot ?? PROFILE_HOTSPOT;
+  const hotspot = options.hotspot === null ? null : (options.hotspot ?? PROFILE_HOTSPOT);
+  // Absent profile validator fails closed rather than permitting unrestricted acceptance.
   const isProfileValid =
-    options.isProfileValid ??
-    ((profileId: string) => Boolean(getFictionalProfile(profileId)));
+    options.isProfileIdValid ?? options.isProfileValid ?? (() => false);
 
   let phase: ActivationPhase = 'idle';
   let disposed = false;
@@ -326,6 +315,9 @@ export function createHotspotActivationCoordinator(
   ): HotspotActivationResult => {
     if (disposed) {
       return { accepted: false, reason: 'disposed' };
+    }
+    if (!hotspot) {
+      return { accepted: false, reason: 'no-hotspot' };
     }
     if (phase === 'pending-open') {
       return { accepted: false, reason: 'pending-activation' };

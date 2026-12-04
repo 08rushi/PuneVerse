@@ -34,6 +34,15 @@ import {
   STREET_PLACEMENTS,
   STREET_STATIC_COLLIDERS,
 } from '../../src/scene/streetLayout';
+import {
+  compileWorldRuntime,
+} from '../../src/engine/worldRuntime';
+import { PHASE0_WORLD } from '../../src/world/phase0World';
+import type { WorldDefinition } from '../../src/types/world';
+import { PHASE0_PARITY_BASELINE } from './fixtures/phase0ParityBaseline';
+
+const PROTOTYPE_PROFILE_VALIDATOR = (profileId: string): boolean =>
+  profileId === 'aditya-patil';
 
 let originalPassed = 0;
 let additionalPassed = 0;
@@ -385,6 +394,7 @@ originalTest('17. Unified coordinator: stale eligibility rejection, duplicate gu
   const coord = createHotspotActivationCoordinator({
     hotspot: PROFILE_HOTSPOT,
     getPlayerPosition: () => pos,
+    isProfileIdValid: PROTOTYPE_PROFILE_VALIDATOR,
     isModalOpen: () => modalOpen,
     isJoystickOwned: () => joystickOwned,
     isViewportKeyboardFocused: () => vpFocused,
@@ -519,6 +529,7 @@ additionalTest('20. Delayed modal commitment exceeding 250ms preserves lock with
     const coord = createHotspotActivationCoordinator({
       hotspot: PROFILE_HOTSPOT,
       getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+      isProfileIdValid: PROTOTYPE_PROFILE_VALIDATOR,
       isModalOpen: () => modalOpen,
       isJoystickOwned: () => false,
       isViewportKeyboardFocused: () => true,
@@ -563,6 +574,7 @@ additionalTest('21. Lifecycle completes cleanly across open -> duplicate reject 
   const coord = createHotspotActivationCoordinator({
     hotspot: PROFILE_HOTSPOT,
     getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+    isProfileIdValid: PROTOTYPE_PROFILE_VALIDATOR,
     isModalOpen: () => modalOpen,
     isJoystickOwned: () => false,
     isViewportKeyboardFocused: () => true,
@@ -605,6 +617,7 @@ additionalTest('22. Releases lock immediately on explicit rejection or dispatch 
   const coord = createHotspotActivationCoordinator({
     hotspot: PROFILE_HOTSPOT,
     getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+    isProfileIdValid: PROTOTYPE_PROFILE_VALIDATOR,
     isModalOpen: () => false,
     isJoystickOwned: () => false,
     isViewportKeyboardFocused: () => true,
@@ -644,6 +657,7 @@ additionalTest('23. Unmount/dispose cleans lock and blocks stale callbacks safel
   const coord = createHotspotActivationCoordinator({
     hotspot: PROFILE_HOTSPOT,
     getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+    isProfileIdValid: PROTOTYPE_PROFILE_VALIDATOR,
     isModalOpen: () => false,
     isJoystickOwned: () => false,
     isViewportKeyboardFocused: () => true,
@@ -679,6 +693,7 @@ additionalTest('24. Pre-dispatch rejection preserves distance & input ownership 
   const coord = createHotspotActivationCoordinator({
     hotspot: PROFILE_HOTSPOT,
     getPlayerPosition: () => pos,
+    isProfileIdValid: PROTOTYPE_PROFILE_VALIDATOR,
     isModalOpen: () => false,
     isJoystickOwned: () => joystickOwned,
     isViewportKeyboardFocused: () => true,
@@ -713,6 +728,7 @@ additionalTest('25. Synchronous boolean bridge rejection releases coordinator wi
   const coord = createHotspotActivationCoordinator({
     hotspot: PROFILE_HOTSPOT,
     getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+    isProfileIdValid: PROTOTYPE_PROFILE_VALIDATOR,
     isModalOpen: () => modalOpen,
     isJoystickOwned: () => false,
     isViewportKeyboardFocused: () => true,
@@ -738,6 +754,407 @@ additionalTest('25. Synchronous boolean bridge rejection releases coordinator wi
   modalOpen = false;
   coord.syncModalState(false);
   assert.equal(coord.isPending(), false);
+});
+
+// --- Phase 1 / Batch 1 world runtime and independent parity tests ---
+function deepFreezeValue<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    Object.freeze(value);
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      deepFreezeValue((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
+additionalTest('26. Prototype runtime compilation preserves exact bounds, spawn, ground, lighting, and hotspot', () => {
+  const compiled = compileWorldRuntime(PHASE0_WORLD);
+
+  assert.equal(compiled.worldId, 'phase-0-plaza');
+  assert.deepEqual(compiled.bounds, PHASE0_PARITY_BASELINE.worldBounds);
+  assert.equal(compiled.playerAssetUrl, PHASE0_PARITY_BASELINE.player.assetPath);
+  assert.equal(compiled.spawn.valid, true);
+  assert.equal(compiled.spawn.usedFallback, false);
+  assert.equal(compiled.spawn.x, PHASE0_PARITY_BASELINE.player.spawn.x);
+  assert.equal(compiled.spawn.y, PHASE0_PARITY_BASELINE.player.spawn.y);
+  assert.equal(compiled.spawn.z, PHASE0_PARITY_BASELINE.player.spawn.z);
+  assert.ok(Math.abs(compiled.spawn.yaw - PHASE0_PARITY_BASELINE.player.spawn.yawRad) < 1e-9);
+  assert.deepEqual(
+    compiled.spawnFallbacks.map((s) => [s.position[0], s.position[2]]),
+    PHASE0_PARITY_BASELINE.player.spawn.fallbackCandidates.map((c) => [c[0], c[1]]),
+  );
+
+  assert.equal(compiled.ground.surfaceY, PHASE0_PARITY_BASELINE.surfaces.pavementTopYM);
+  assert.deepEqual(
+    compiled.ground.plane.position,
+    PHASE0_PARITY_BASELINE.surfaces.groundPlane.position,
+  );
+  assert.deepEqual(
+    compiled.ground.plane.size,
+    PHASE0_PARITY_BASELINE.surfaces.groundPlane.geometryArgs,
+  );
+  assert.equal(
+    compiled.ground.plane.color,
+    PHASE0_PARITY_BASELINE.surfaces.groundPlane.color,
+  );
+
+  assert.equal(
+    compiled.lighting.backgroundColor,
+    PHASE0_PARITY_BASELINE.lightingAndBackground.backgroundColor,
+  );
+  assert.deepEqual(
+    compiled.lighting.hemisphere,
+    PHASE0_PARITY_BASELINE.lightingAndBackground.hemisphereLight,
+  );
+  assert.deepEqual(
+    compiled.lighting.directional,
+    PHASE0_PARITY_BASELINE.lightingAndBackground.directionalLight,
+  );
+
+  assert.ok(compiled.profileHotspot);
+  assert.equal(compiled.profileHotspot.id, PHASE0_PARITY_BASELINE.hotspot.id);
+  assert.equal(compiled.profileHotspot.profileId, PHASE0_PARITY_BASELINE.hotspot.profileId);
+  assert.equal(compiled.profileHotspot.label, PHASE0_PARITY_BASELINE.hotspot.label);
+  assert.equal(compiled.profileHotspot.x, PHASE0_PARITY_BASELINE.hotspot.x);
+  assert.equal(compiled.profileHotspot.y, PHASE0_PARITY_BASELINE.hotspot.y);
+  assert.equal(compiled.profileHotspot.z, PHASE0_PARITY_BASELINE.hotspot.z);
+  assert.equal(
+    compiled.profileHotspot.interactionRadius,
+    PHASE0_PARITY_BASELINE.hotspot.interactionRadius,
+  );
+  assert.equal(compiled.hotspotPlacement?.valid, true);
+  assert.equal(compiled.hotspotPlacement?.approachClear, true);
+});
+
+additionalTest('27. Independent parity baseline matches all 38 placements, 20 street models, 21 preloads, and 16 colliders', () => {
+  const compiled = compileWorldRuntime(PHASE0_WORLD);
+
+  assert.deepEqual(
+    compiled.uniqueStreetAssetUrls,
+    PHASE0_PARITY_BASELINE.uniqueStreetAssetPaths,
+  );
+  assert.equal(compiled.uniqueStreetAssetUrls.length, 20);
+  assert.deepEqual(
+    compiled.preloadAssetUrls,
+    PHASE0_PARITY_BASELINE.preloadAssetPaths,
+  );
+  assert.equal(compiled.preloadAssetUrls.length, 21);
+
+  assert.equal(compiled.placements.length, PHASE0_PARITY_BASELINE.placements.length);
+  assert.equal(compiled.placements.length, 38);
+  for (let i = 0; i < compiled.placements.length; i += 1) {
+    const actual = compiled.placements[i];
+    const expected = PHASE0_PARITY_BASELINE.placements[i];
+    const expectedRot = 'rotationY' in expected ? expected.rotationY : 0;
+    assert.equal(actual.id, expected.id);
+    assert.equal(actual.assetUrl, expected.assetPath);
+    assert.equal(actual.category, expected.category);
+    assert.ok(Math.abs(actual.position[0] - expected.position[0]) < 1e-6);
+    assert.ok(Math.abs(actual.position[1] - expected.position[1]) < 1e-6);
+    assert.ok(Math.abs(actual.position[2] - expected.position[2]) < 1e-6);
+    assert.ok(Math.abs(actual.rotationY - expectedRot) < 1e-6);
+    assert.ok(Math.abs(actual.scale - expected.scale) < 1e-6);
+  }
+
+  assert.equal(
+    compiled.staticColliders.length,
+    PHASE0_PARITY_BASELINE.derivedWorldColliders.length,
+  );
+  assert.equal(compiled.staticColliders.length, 16);
+  for (let i = 0; i < compiled.staticColliders.length; i += 1) {
+    const actual = compiled.staticColliders[i];
+    const expected = PHASE0_PARITY_BASELINE.derivedWorldColliders[i];
+    assert.equal(actual.id, expected.id);
+    assert.ok(Math.abs(actual.minX - expected.minX) < 1e-6);
+    assert.ok(Math.abs(actual.maxX - expected.maxX) < 1e-6);
+    assert.ok(Math.abs(actual.minZ - expected.minZ) < 1e-6);
+    assert.ok(Math.abs(actual.maxZ - expected.maxZ) < 1e-6);
+  }
+});
+
+additionalTest('28. Asset resolution rejects missing playerAssetId, unknown placement assetId, and invalid scale', () => {
+  const missingPlayerWorld: WorldDefinition = {
+    ...PHASE0_WORLD,
+    playerAssetId: 'does-not-exist',
+  };
+  assert.throws(() => compileWorldRuntime(missingPlayerWorld), /playerAssetId/);
+
+  const missingPlacementWorld: WorldDefinition = {
+    ...PHASE0_WORLD,
+    placements: [
+      ...PHASE0_WORLD.placements,
+      {
+        id: 'orphan-prop',
+        assetId: 'missing-asset',
+        category: 'prop',
+        position: [0, 0.16, 0],
+        scale: 1,
+      },
+    ],
+  };
+  assert.throws(() => compileWorldRuntime(missingPlacementWorld), /missing-asset/);
+
+  const badScaleWorld: WorldDefinition = {
+    ...PHASE0_WORLD,
+    placements: [
+      {
+        id: 'bad-scale',
+        assetId: 'road-end',
+        category: 'road',
+        position: [0, 0, 0],
+        scale: 0,
+      },
+    ],
+  };
+  assert.throws(() => compileWorldRuntime(badScaleWorld), /positive scale/);
+});
+
+additionalTest('29. Ordered spawn fallback selection tries candidates in sequence and surfaces impossible spawns', () => {
+  const orderedWorld: WorldDefinition = {
+    ...PHASE0_WORLD,
+    id: 'ordered-spawn-test',
+    bounds: { minX: -12, maxX: 12, minZ: -12, maxZ: 12 },
+    defaultSpawn: { id: 'primary', position: [0, 0.25, 0], yaw: 0 },
+    fallbackSpawns: [
+      { id: 'fb-first', position: [0, 0.25, 4], yaw: 1.0 },
+      { id: 'fb-second', position: [5, 0.5, -3], yaw: 2.0 },
+    ],
+    assets: {
+      player: { url: '/assets/models/character/Casual_Male.gltf' },
+      pad: { url: '/assets/models/roads/tile-low.glb' },
+      crate: {
+        url: '/assets/models/props/dumpster.glb',
+        collision: { centerX: 0, centerZ: 0, halfX: 1, halfZ: 1 },
+      },
+    },
+    playerAssetId: 'player',
+    placements: [
+      { id: 'block-primary', assetId: 'crate', category: 'prop', position: [0, 0, 0], scale: 1 },
+      { id: 'block-fb-first', assetId: 'crate', category: 'prop', position: [0, 0, 4], scale: 1 },
+    ],
+    ground: {
+      surfaceY: 0.25,
+      plane: { position: [0, 0, 0], size: [30, 30], color: '#556677' },
+    },
+    profileHotspots: [],
+  };
+
+  const compiled = compileWorldRuntime(orderedWorld);
+  assert.equal(compiled.spawn.valid, true);
+  assert.equal(compiled.spawn.usedFallback, true);
+  assert.equal(compiled.spawn.id, 'fb-second');
+  assert.equal(compiled.spawn.x, 5);
+  assert.equal(compiled.spawn.y, 0.5);
+  assert.equal(compiled.spawn.z, -3);
+  assert.equal(compiled.spawn.yaw, 2.0);
+
+  const impossibleWorld: WorldDefinition = {
+    ...orderedWorld,
+    id: 'impossible-spawn-world',
+    bounds: { minX: -1, maxX: 1, minZ: -1, maxZ: 1 },
+    fallbackSpawns: [],
+    placements: [
+      { id: 'full-cover', assetId: 'crate', category: 'prop', position: [0, 0, 0], scale: 5 },
+    ],
+  };
+  const failed = compileWorldRuntime(impossibleWorld);
+  assert.equal(failed.spawn.valid, false);
+  assert.equal(failed.spawn.usedFallback, true);
+  assert.ok(failed.spawn.reason);
+});
+
+additionalTest('30. Synthetic alternate world compiles custom bounds, spawn, lighting, colliders, and clamps movement', () => {
+  const syntheticWorld: WorldDefinition = {
+    id: 'synthetic-fc-block',
+    name: 'Synthetic Courtyard',
+    bounds: { minX: -8, maxX: 8, minZ: -6, maxZ: 6 },
+    defaultSpawn: { id: 'courtyard-entry', position: [2, 0.4, 3], yaw: Math.PI / 2 },
+    fallbackSpawns: [],
+    playerAssetId: 'runner',
+    assets: {
+      runner: { url: '/assets/models/character/Casual_Male.gltf' },
+      floor: { url: '/assets/models/roads/road-square.glb' },
+      pillar: {
+        url: '/assets/models/props/traffic-light.glb',
+        collision: { centerX: 0, centerZ: 0, halfX: 0.5, halfZ: 0.5 },
+      },
+    },
+    placements: [
+      { id: 'floor-0', assetId: 'floor', category: 'road', position: [0, 0, 0], scale: 8 },
+      { id: 'pillar-center', assetId: 'pillar', category: 'prop', position: [0, 0.4, 0], scale: 1 },
+    ],
+    ground: {
+      surfaceY: 0.4,
+      plane: { position: [0, -0.05, 0], size: [40, 40], color: '#445566' },
+    },
+    lighting: {
+      backgroundColor: '#112233',
+      hemisphere: { skyColor: '#ddeeff', groundColor: '#223344', intensity: 0.8 },
+      directional: { position: [10, 20, -10], intensity: 1.1, castShadow: false },
+    },
+    profileHotspots: [
+      {
+        id: 'courtyard-host',
+        profileId: 'synthetic-person',
+        label: 'Synthetic Host',
+        x: -3,
+        y: 0.4,
+        z: -2,
+        interactionRadius: 2.5,
+      },
+    ],
+  };
+
+  const compiled = compileWorldRuntime(syntheticWorld);
+  assert.deepEqual(compiled.bounds, { minX: -8, maxX: 8, minZ: -6, maxZ: 6 });
+  assert.equal(compiled.staticColliders.length, 1);
+  assert.equal(compiled.spawn.x, 2);
+  assert.equal(compiled.spawn.y, 0.4);
+  assert.equal(compiled.spawn.z, 3);
+  assert.equal(compiled.profileHotspot?.id, 'courtyard-host');
+  assert.equal(compiled.hotspotPlacement?.valid, true);
+
+  // Verify movement clamps strictly to synthetic world bounds (not Phase 0 bounds)
+  const motion = {
+    x: compiled.spawn.x,
+    y: compiled.spawn.y,
+    z: compiled.spawn.z,
+    yaw: compiled.spawn.yaw,
+  };
+  for (let i = 0; i < 80; i += 1) {
+    stepPlayerMovement(
+      motion,
+      { forward: 0, right: 1 },
+      0,
+      -1,
+      0.05,
+      compiled.bounds,
+      compiled.staticColliders,
+    );
+  }
+  assert.equal(motion.x, compiled.bounds.maxX);
+});
+
+additionalTest('31. Zero hotspots supported cleanly while multiple hotspots are rejected explicitly', () => {
+  const zeroHotspotWorld: WorldDefinition = {
+    ...PHASE0_WORLD,
+    id: 'zero-hotspot-world',
+    profileHotspots: [],
+  };
+  const compiledZero = compileWorldRuntime(zeroHotspotWorld);
+  assert.equal(compiledZero.profileHotspot, null);
+  assert.equal(compiledZero.hotspotPlacement, null);
+
+  const noHotspotCoord = createHotspotActivationCoordinator({
+    hotspot: compiledZero.profileHotspot,
+    getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+    isProfileIdValid: () => true,
+    isModalOpen: () => false,
+    isJoystickOwned: () => false,
+    isViewportKeyboardFocused: () => true,
+    ensureViewportFocusForSceneTrigger: () => {},
+    ensureButtonFocusForButtonTrigger: () => {},
+    onClearInputsForModalOpen: () => {},
+    onOpenProfile: () => true,
+  });
+  assert.deepEqual(noHotspotCoord.activate('keyboard-e'), {
+    accepted: false,
+    reason: 'no-hotspot',
+  });
+
+  const multiHotspotWorld: WorldDefinition = {
+    ...PHASE0_WORLD,
+    id: 'multi-hotspot-world',
+    profileHotspots: [
+      ...PHASE0_WORLD.profileHotspots,
+      {
+        id: 'second-marker',
+        profileId: 'other-person',
+        label: 'Second Marker',
+        x: 5,
+        y: 0.16,
+        z: 5,
+        interactionRadius: 2.0,
+      },
+    ],
+  };
+  assert.throws(
+    () => compileWorldRuntime(multiHotspotWorld),
+    /Batch 1 supports 0 or 1 profile hotspot/,
+  );
+});
+
+additionalTest('32. Decoupled profile validator fails closed when omitted and honors injected validation', () => {
+  const absentValidatorCoord = createHotspotActivationCoordinator({
+    hotspot: PROFILE_HOTSPOT,
+    getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+    isModalOpen: () => false,
+    isJoystickOwned: () => false,
+    isViewportKeyboardFocused: () => true,
+    ensureViewportFocusForSceneTrigger: () => {},
+    ensureButtonFocusForButtonTrigger: () => {},
+    onClearInputsForModalOpen: () => {},
+    onOpenProfile: () => true,
+  });
+  assert.deepEqual(absentValidatorCoord.activate('keyboard-e'), {
+    accepted: false,
+    reason: 'invalid-profile',
+  });
+
+  const rejectingValidatorCoord = createHotspotActivationCoordinator({
+    hotspot: PROFILE_HOTSPOT,
+    getPlayerPosition: () => ({ x: 0, z: -5.0 }),
+    isProfileIdValid: () => false,
+    isModalOpen: () => false,
+    isJoystickOwned: () => false,
+    isViewportKeyboardFocused: () => true,
+    ensureViewportFocusForSceneTrigger: () => {},
+    ensureButtonFocusForButtonTrigger: () => {},
+    onClearInputsForModalOpen: () => {},
+    onOpenProfile: () => true,
+  });
+  assert.deepEqual(rejectingValidatorCoord.activate('native-button'), {
+    accepted: false,
+    reason: 'invalid-profile',
+  });
+
+  const customCoord = createHotspotActivationCoordinator({
+    hotspot: {
+      id: 'custom-hotspot',
+      profileId: 'injected-id',
+      label: 'Injected Person',
+      x: 1,
+      y: 0.16,
+      z: 1,
+      interactionRadius: 2.0,
+    },
+    getPlayerPosition: () => ({ x: 1, z: 1.5 }),
+    isProfileIdValid: (id) => id === 'injected-id',
+    isModalOpen: () => false,
+    isJoystickOwned: () => false,
+    isViewportKeyboardFocused: () => true,
+    ensureViewportFocusForSceneTrigger: () => {},
+    ensureButtonFocusForButtonTrigger: () => {},
+    onClearInputsForModalOpen: () => {},
+    onOpenProfile: (req) => req.profileId === 'injected-id',
+  });
+  assert.deepEqual(customCoord.activate('keyboard-e'), {
+    accepted: true,
+    reason: null,
+  });
+});
+
+additionalTest('33. Source WorldDefinition remains unmutated under recursive freeze during compilation', () => {
+  const sourceCopy: WorldDefinition = deepFreezeValue(
+    JSON.parse(JSON.stringify(PHASE0_WORLD)) as WorldDefinition,
+  );
+  const compiled = compileWorldRuntime(sourceCopy);
+
+  assert.equal(compiled.placements.length, sourceCopy.placements.length);
+  assert.notEqual(compiled.placements, sourceCopy.placements);
+  assert.notEqual(compiled.bounds, sourceCopy.bounds);
+  assert.notEqual(compiled.ground, sourceCopy.ground);
+  assert.notEqual(compiled.lighting, sourceCopy.lighting);
 });
 
 console.log(`ORIGINAL_TESTS_PASSED: ${originalPassed}`);
