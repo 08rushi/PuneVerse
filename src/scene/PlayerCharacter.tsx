@@ -7,7 +7,13 @@ import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { MovementInputAxes } from '../engine/keyboardInput';
 import {
+  PLAYER_COLLISION_RADIUS,
+  resolveSafeSpawnPosition,
+  type StaticColliderBox,
+} from '../engine/collision';
+import {
   MAX_SIM_DELTA_S,
+  PROTOTYPE_WORLD_BOUNDS,
   stepPlayerMovement,
   type LocomotionState,
   type PlayerMotionState,
@@ -28,6 +34,7 @@ export interface PlayerHudInfo {
 interface PlayerCharacterProps {
   isPaused: boolean;
   sampleInputAxes: (out?: MovementInputAxes) => MovementInputAxes;
+  colliders?: readonly StaticColliderBox[];
   onLocomotionChange?: (locomotion: LocomotionState) => void;
   positionRef?: React.RefObject<PlayerHudInfo>;
 }
@@ -46,6 +53,7 @@ useGLTF.preload(CHARACTER_ASSET_PATH);
 export function PlayerCharacter({
   isPaused,
   sampleInputAxes,
+  colliders = [],
   onLocomotionChange,
   positionRef,
 }: PlayerCharacterProps) {
@@ -62,12 +70,30 @@ export function PlayerCharacter({
   const activeModeRef = useRef<LocomotionState>('idle');
   const isPausedRef = useRef<boolean>(isPaused);
 
+  const validatedSpawn = useMemo(
+    () =>
+      resolveSafeSpawnPosition(
+        SPAWN_X,
+        SPAWN_Z,
+        PLAYER_COLLISION_RADIUS,
+        colliders,
+        PROTOTYPE_WORLD_BOUNDS,
+      ),
+    [colliders],
+  );
+
   const motionStateRef = useRef<PlayerMotionState>({
-    x: SPAWN_X,
+    x: validatedSpawn.x,
     y: PAVEMENT_TOP_Y,
-    z: SPAWN_Z,
+    z: validatedSpawn.z,
     yaw: INITIAL_YAW_RAD,
   });
+
+  useEffect(() => {
+    if (validatedSpawn.usedFallback && validatedSpawn.reason) {
+      console.warn(`[PlayerCharacter] ${validatedSpawn.reason}`);
+    }
+  }, [validatedSpawn]);
 
   const camPosRef = useRef<CameraPoint3D>({ x: 0, y: 0, z: 0 });
   const camTargetRef = useRef<CameraPoint3D>({ x: 0, y: 0, z: 0 });
@@ -193,7 +219,7 @@ export function PlayerCharacter({
     if (actions.walk) actions.walk.paused = isPaused;
   }, [isPaused]);
 
-  // Coordinated frame sequence: input -> camera dir -> movement -> bounds ->
+  // Coordinated frame sequence: input -> camera dir -> movement -> collision/bounds ->
   // transform -> displacement locomotion -> mixer -> follow camera.
   useFrame((_, delta) => {
     const group = rootRef.current;
@@ -210,6 +236,9 @@ export function PlayerCharacter({
       camForwardX,
       camForwardZ,
       dt,
+      PROTOTYPE_WORLD_BOUNDS,
+      colliders,
+      PLAYER_COLLISION_RADIUS,
     );
 
     group.position.set(motion.x, motion.y, motion.z);

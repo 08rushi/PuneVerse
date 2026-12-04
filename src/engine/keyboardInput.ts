@@ -63,6 +63,7 @@ export interface KeyboardInputController {
   sampleAxes: (out?: MovementInputAxes) => MovementInputAxes;
   clear: () => void;
   setPaused: (paused: boolean) => void;
+  setExternalOwnerActive: (active: boolean) => void;
   attach: (viewportEl: HTMLElement) => () => void;
   getPressedCount: () => number;
 }
@@ -80,6 +81,7 @@ function doesViewportOwnFocus(viewportEl: HTMLElement | null): boolean {
 export function createKeyboardInputController(): KeyboardInputController {
   const pressedKeys = new Set<MoveKey>();
   let paused = false;
+  let externalOwnerActive = false;
   let attachedViewport: HTMLElement | null = null;
 
   const clear = () => {
@@ -94,10 +96,18 @@ export function createKeyboardInputController(): KeyboardInputController {
     }
   };
 
+  const setExternalOwnerActive = (nextActive: boolean) => {
+    if (externalOwnerActive !== nextActive) {
+      externalOwnerActive = nextActive;
+      // Clear on ownership begin and end so held keys never carry across joystick handoff.
+      pressedKeys.clear();
+    }
+  };
+
   const sampleAxes = (
     out: MovementInputAxes = { forward: 0, right: 0 },
   ): MovementInputAxes => {
-    if (paused || !doesViewportOwnFocus(attachedViewport)) {
+    if (paused || externalOwnerActive || !doesViewportOwnFocus(attachedViewport)) {
       out.forward = 0;
       out.right = 0;
       return out;
@@ -109,7 +119,7 @@ export function createKeyboardInputController(): KeyboardInputController {
     attachedViewport = viewportEl;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (paused) return;
+      if (paused || externalOwnerActive) return;
       if (event.ctrlKey || event.altKey || event.metaKey) return;
 
       const moveKey = resolveMoveKey(event);
@@ -175,6 +185,7 @@ export function createKeyboardInputController(): KeyboardInputController {
     sampleAxes,
     clear,
     setPaused,
+    setExternalOwnerActive,
     attach,
     getPressedCount: () => pressedKeys.size,
   };
