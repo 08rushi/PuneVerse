@@ -15,8 +15,13 @@ import {
   type KeyboardInputController,
   type MovementInputAxes,
 } from '../engine/keyboardInput';
+import {
+  createTouchInputController,
+  sampleExclusiveMovementAxes,
+} from '../engine/touchInput';
 import type { CityViewportProps } from '../types/sceneBridge';
 import type { RendererStatsSnapshot } from './CityCanvas';
+import { TouchJoystick } from './TouchJoystick';
 import './scene.css';
 
 const CityCanvas = dynamic(() => import('./CityCanvas'), {
@@ -93,37 +98,44 @@ export default function CityViewport({
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const inputControllerRef = useRef<KeyboardInputController | null>(null);
+  const [touchController] = useState(() => createTouchInputController());
 
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
 
     const controller = createKeyboardInputController();
+    controller.setExternalOwnerActive(touchController.isOwned());
     inputControllerRef.current = controller;
+    touchController.setOwnershipChangeListener((owned) => {
+      controller.setExternalOwnerActive(owned);
+    });
     const detach = controller.attach(el);
 
     return () => {
+      touchController.setOwnershipChangeListener(null);
       detach();
+      touchController.clear();
       if (inputControllerRef.current === controller) {
         inputControllerRef.current = null;
       }
     };
-  }, []);
+  }, [touchController]);
 
   useEffect(() => {
     inputControllerRef.current?.setPaused(isProfileOpen);
-  }, [isProfileOpen]);
+    touchController.setPaused(isProfileOpen);
+  }, [isProfileOpen, touchController]);
 
-  const sampleInputAxes = useCallback((out?: MovementInputAxes): MovementInputAxes => {
-    const controller = inputControllerRef.current;
-    if (!controller) {
-      const target = out ?? { forward: 0, right: 0 };
-      target.forward = 0;
-      target.right = 0;
-      return target;
-    }
-    return controller.sampleAxes(out);
-  }, []);
+  const sampleInputAxes = useCallback(
+    (out?: MovementInputAxes): MovementInputAxes =>
+      sampleExclusiveMovementAxes(
+        inputControllerRef.current,
+        touchController,
+        out,
+      ),
+    [touchController],
+  );
 
   const handleLoadingChange = useCallback((active: boolean, progress: number) => {
     setLoadingState({ active, progress });
@@ -167,6 +179,7 @@ export default function CityViewport({
               Loading street assets ({Math.round(loadingState.progress)}%)
             </div>
           )}
+          <TouchJoystick controller={touchController} isPaused={isProfileOpen} />
           {showPerfHud && stats && (
             <aside className="pv-perf-hud" aria-label="Renderer statistics">
               <div>

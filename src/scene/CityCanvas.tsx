@@ -3,12 +3,14 @@
 import { Suspense, useEffect, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
+import type { StaticColliderBox } from '../engine/collision';
 import type { MovementInputAxes } from '../engine/keyboardInput';
 import type { LocomotionState } from '../engine/playerMovement';
 import { FOLLOW_CAMERA_OFFSET } from '../engine/followCamera';
 import { CityStreet } from './CityStreet';
 import { EnvironmentSetup } from './EnvironmentSetup';
 import { PlayerCharacter, type PlayerHudInfo } from './PlayerCharacter';
+import { STREET_STATIC_COLLIDERS } from './streetLayout';
 
 export interface RendererStatsSnapshot {
   drawCalls: number;
@@ -30,6 +32,7 @@ export interface RendererStatsSnapshot {
 interface CityCanvasProps {
   isProfileOpen: boolean;
   sampleInputAxes: (out?: MovementInputAxes) => MovementInputAxes;
+  colliders?: readonly StaticColliderBox[];
   onLoadingChange?: (loading: boolean, progress: number) => void;
   onStatsUpdate?: (stats: RendererStatsSnapshot) => void;
   onRenderError?: (message: string) => void;
@@ -164,6 +167,7 @@ function ProgressBridge({
 export default function CityCanvas({
   isProfileOpen,
   sampleInputAxes,
+  colliders = STREET_STATIC_COLLIDERS,
   onLoadingChange,
   onStatsUpdate,
   onRenderError,
@@ -206,6 +210,7 @@ export default function CityCanvas({
         <PlayerCharacter
           isPaused={isProfileOpen}
           sampleInputAxes={sampleInputAxes}
+          colliders={colliders}
           positionRef={playerInfoRef}
         />
         <StatsReporter
